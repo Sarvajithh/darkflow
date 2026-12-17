@@ -17,4 +17,5 @@ TABLES = {
     "config": f"{PREFIX}-config",
     "ledger": f"{PREFIX}-ledger",
     "weather": f"{PREFIX}-weather",
+    "shiftplans": f"{PREFIX}-shiftplans",
 }

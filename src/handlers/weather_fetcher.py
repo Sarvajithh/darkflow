@@ -15,9 +15,16 @@ from core.weather import AIR_URL, FORECAST_URL, air_params, forecast_params, hou
 dynamodb = boto3.resource("dynamodb")  # created once per container, reused across invocations
 stores_table = dynamodb.Table(os.environ["STORES_TABLE"])
 weather_table = dynamodb.Table(os.environ["WEATHER_TABLE"])
+config_table = dynamodb.Table(os.environ["CONFIG_TABLE"])
 
 
 def handler(event, context):
+    # Read fresh (no cache): when a fog scenario is on, live data must not overwrite it.
+    source = config_table.get_item(Key={"key": "weather_source"}).get("Item")
+    if source and json.loads(source["value_json"]) == "scenario" and not (event or {}).get("force_live"):
+        print(json.dumps({"skipped": "fog scenario active"}))
+        return {"skipped": "fog scenario active"}
+
     points = stores_table.scan()["Items"]
     now = datetime.now(timezone.utc)
     written, failed = 0, []

@@ -17,7 +17,7 @@ import boto3
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))  # so we can reuse core/ exactly as the Lambdas do
 
-from core.seeding import config_items, initial_inventory  # noqa: E402
+from core.seeding import config_items, initial_inventory, initial_riders  # noqa: E402
 from infra.names import TABLES  # noqa: E402
 
 
@@ -51,10 +51,11 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--wipe-batches", action="store_true")
-    parser.add_argument("--only", nargs="+", choices=["stores", "skus", "config", "inventory"],
-                        help="seed only these parts, e.g. --only config")
+    all_parts = ["stores", "skus", "config", "inventory", "riders"]
+    parser.add_argument("--only", nargs="+", choices=all_parts,
+                        help="seed only these parts, e.g. --only config riders")
     args = parser.parse_args()
-    parts = set(args.only or ["stores", "skus", "config", "inventory"])
+    parts = set(args.only or all_parts)
 
     stores = json.loads((ROOT / "data/stores.json").read_text())
     skus = json.loads((ROOT / "data/skus.json").read_text())
@@ -78,6 +79,8 @@ def main() -> None:
     if "inventory" in parts:
         put_all(t["batches"], batches)
         put_all(t["stock"], stock)
+    if "riders" in parts:
+        put_all(t["riders"], initial_riders(stores, config["riders"]["per_store"], seed=args.seed))
 
 
 if __name__ == "__main__":

@@ -15,9 +15,9 @@ def synth():
     return Template.from_stack(data), Template.from_stack(appstack)
 
 
-def test_ten_on_demand_tables():
+def test_on_demand_tables():
     data, _ = synth()
-    data.resource_count_is("AWS::DynamoDB::Table", 10)
+    data.resource_count_is("AWS::DynamoDB::Table", 11)
     data.has_resource_properties("AWS::DynamoDB::Table", {
         "TableName": "darkflow-weather",
         "TimeToLiveSpecification": {"AttributeName": "expires_at", "Enabled": True},
@@ -36,7 +36,7 @@ def test_weather_lambda_and_hourly_schedule():
 
 def test_act2_functions_bus_and_rule():
     _, app = synth()
-    app.resource_count_is("AWS::Lambda::Function", 5)
+    app.resource_count_is("AWS::Lambda::Function", 8)
     app.has_resource_properties("AWS::Events::EventBus", {"Name": "darkflow-bus"})
     app.has_resource_properties("AWS::Events::Rule", {
         "EventPattern": {"source": ["darkflow.shelf"], "detail-type": ["batch.at_risk"]},
@@ -44,4 +44,16 @@ def test_act2_functions_bus_and_rule():
     app.has_resource_properties("AWS::Scheduler::Schedule", {
         "ScheduleExpression": "cron(0 16 * * ? *)",
         "ScheduleExpressionTimezone": "Asia/Kolkata",
+    })
+
+
+def test_act3_order_workflow_and_orders_index():
+    data, app = synth()
+    app.resource_count_is("AWS::StepFunctions::StateMachine", 1)
+    app.has_resource_properties("AWS::StepFunctions::StateMachine", {"StateMachineName": "darkflow-order-flow"})
+    data.has_resource_properties("AWS::DynamoDB::Table", {
+        "TableName": "darkflow-orders",
+        "GlobalSecondaryIndexes": [{"IndexName": "by_store", "KeySchema": [
+            {"AttributeName": "store_id", "KeyType": "HASH"},
+            {"AttributeName": "created_at", "KeyType": "RANGE"}], "Projection": {"ProjectionType": "ALL"}}],
     })

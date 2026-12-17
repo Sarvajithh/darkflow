@@ -17,6 +17,9 @@ ALIASES = {
     "ops": "InventoryOps",
     "scanner": "AtRiskScanner",
     "markdown": "MarkdownAction",
+    "generator": "OrderGenerator",
+    "flow": "OrderFlow",
+    "riderplan": "RiderPlanner",
 }
 
 

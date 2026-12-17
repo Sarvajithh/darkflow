@@ -32,9 +32,16 @@ class DataStack(Stack):
         # pk = "store#sku": available/reserved counters; checkout only touches this one item.
         self.stock = table("stock", "pk")
         self.orders = table("orders", "order_id")
+        # "Orders at this store since time T": the picking queue and batching both need it.
+        self.orders.add_global_secondary_index(
+            index_name="by_store",
+            partition_key=dynamodb.Attribute(name="store_id", type=dynamodb.AttributeType.STRING),
+            sort_key=dynamodb.Attribute(name="created_at", type=dynamodb.AttributeType.STRING),
+        )
         self.riders = table("riders", "rider_id")
         self.trucks = table("trucks", "truck_id", "plan_date")
         self.config = table("config", "key")
         self.ledger = table("ledger", "day", "event_id")
         # pk = point id (hub/store), sk = hour (ISO). Old forecasts expire on their own via TTL.
         self.weather = table("weather", "point_id", "hour", ttl="expires_at")
+        self.shiftplans = table("shiftplans", "store_id", "plan_date")  # rider gap per hour, per day

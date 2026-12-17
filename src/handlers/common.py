@@ -109,6 +109,49 @@ def weather_by_hour(point_id: str, start: datetime, end: datetime) -> dict:
     return {r["hour"]: r for r in from_dynamo(resp["Items"])}
 
 
+def current_weather(point_id: str, now: datetime) -> dict:
+    """The weather row for the IST hour containing `now` ({} if none)."""
+    from core.timeutil import floor_local_hour
+    h = floor_local_hour(now)
+    return weather_by_hour(point_id, h, h).get(to_iso(h), {})
+
+
+def store_orders_since(store_id: str, since: datetime) -> list[dict]:
+    """Recent orders at one store, via the by_store index (store_id + created_at)."""
+    t, items = table("orders"), []
+    kwargs = {"IndexName": "by_store",
+              "KeyConditionExpression": Key("store_id").eq(store_id) & Key("created_at").gte(to_iso(since))}
+    while True:
+        page = t.query(**kwargs)
+        items += page["Items"]
+        if "LastEvaluatedKey" not in page:
+            return from_dynamo(items)
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
+def get_item(name: str, key: dict) -> dict:
+    return from_dynamo(table(name).get_item(Key=key, ConsistentRead=True).get("Item", {}))
+
+
+def set_fields(name: str, key: dict, fields: dict, condition: str | None = None,
+               condition_values: dict | None = None, condition_names: dict | None = None) -> None:
+    """SET each field. Raises ConditionalCheckFailedException if `condition` is false.
+    In conditions, write reserved words via condition_names, e.g. {"#st": "status"}."""
+    names = {f"#f{i}": k for i, k in enumerate(fields)}
+    values = {f":v{i}": to_dynamo(v) for i, v in enumerate(fields.values())}
+    kwargs = {
+        "Key": key,
+        "UpdateExpression": "SET " + ", ".join(f"#f{i} = :v{i}" for i in range(len(fields))),
+        "ExpressionAttributeNames": names,  # aliases avoid clashes with reserved words like "status"
+        "ExpressionAttributeValues": values,
+    }
+    if condition:
+        kwargs["ConditionExpression"] = condition
+        values.update({k: to_dynamo(v) for k, v in (condition_values or {}).items()})
+        names.update(condition_names or {})
+    table(name).update_item(**kwargs)
+
+
 def write_ledger(events: list[dict]) -> None:
     if not events:
         return

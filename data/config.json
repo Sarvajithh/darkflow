@@ -54,6 +54,44 @@
     {"max_unsold_share": 1.0, "pct": 40}
   ],
 
+  "weather_source": "live",
+
+  "order_generator": {
+    "_why": "Simulated customers for testing and the demo. Off by default; scripts/generator.py toggles it.",
+    "enabled": false,
+    "items_mean": 3.0,
+    "drop_radius_km": 3.0
+  },
+
+  "riders": {
+    "per_store": 8,
+    "pickers_per_store": 3,
+    "sec_per_item": 20,
+    "sec_order_overhead": 45,
+    "sec_zone_switch": 40,
+    "fallback_speed_kmh": 18,
+    "fog_rider_slowdown": {"none": 1.0, "shallow": 1.1, "moderate": 1.25, "dense": 1.5, "very_dense": 1.9, "unknown": 1.0},
+    "tight_supply_available": 2,
+    "no_rider_eta_min": 8,
+    "promise_buffer_min": 2,
+    "batch_window_min": 4,
+    "batch_max_items": 8,
+    "hop_min": 1.5,
+    "frozen_max_trip_min": 12,
+    "sla_min": 15,
+    "cost_per_min": 2.5,
+    "trip_minutes_base": 24,
+    "login": {
+      "_why": "Share of scheduled riders who actually log in. Fog, cold and pre-dawn hours lower it.",
+      "base": 0.92,
+      "fog": {"moderate": 0.9, "dense": 0.75, "very_dense": 0.6},
+      "cold_wave_c": 5.0,
+      "cold_wave_factor": 0.85,
+      "early_hours": [4, 5, 6, 7],
+      "early_factor": 0.85
+    }
+  },
+
   "offers": {
     "_why": "Bedrock writes bundle copy only for at-risk stock worth at least min_value_rs.",
     "enabled": true,

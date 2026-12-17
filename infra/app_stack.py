@@ -6,6 +6,8 @@ from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_scheduler_targets as targets
+from aws_cdk import aws_stepfunctions as sfn
+from aws_cdk import aws_stepfunctions_tasks as tasks
 from constructs import Construct
 
 from infra.data_stack import DataStack
@@ -31,6 +33,7 @@ class AppStack(Stack):
         # ---------------------------------------------------------------- Phase 0: weather
         weather_fn = self.python_fn("WeatherFetcher", "handlers.weather_fetcher.handler")
         data.stores.grant_read_data(weather_fn)
+        data.config.grant_read_data(weather_fn)
         data.weather.grant_write_data(weather_fn)
         scheduler.Schedule(
             self, "WeatherHourly",
@@ -92,6 +95,77 @@ class AppStack(Stack):
             event_pattern=events.EventPattern(source=["darkflow.shelf"], detail_type=["batch.at_risk"]),
             targets=[event_targets.LambdaFunction(markdown_fn)],
         )
+
+        # ---------------------------------------------------------------- Act 3: the Doorstep
+        flow_fn = self.python_fn("OrderFlow", "handlers.order_flow.handler", memory=512)
+        for t in (data.stores, data.skus, data.config, data.weather):
+            t.grant_read_data(flow_fn)
+        for t in (data.orders, data.riders, data.batches, data.stock):
+            t.grant_read_write_data(flow_fn)
+        data.ledger.grant_write_data(flow_fn)
+        self.grant_routes(flow_fn)
+        self.order_flow = self.order_state_machine(flow_fn)
+
+        gen_fn = self.python_fn("OrderGenerator", "handlers.order_generator.handler",
+                                extra_env={"ORDER_FLOW_ARN": self.order_flow.state_machine_arn})
+        for t in (data.stores, data.skus, data.config, data.weather):
+            t.grant_read_data(gen_fn)
+        data.stock.grant_read_write_data(gen_fn)
+        data.orders.grant_write_data(gen_fn)
+        self.order_flow.grant_start_execution(gen_fn)
+        scheduler.Schedule(
+            self, "OrdersEvery5Min",
+            description="Simulated customers; the handler exits at once unless enabled in config",
+            schedule=scheduler.ScheduleExpression.rate(Duration.minutes(5)),
+            target=targets.LambdaInvoke(gen_fn),
+        )
+
+        rider_plan_fn = self.python_fn("RiderPlanner", "handlers.rider_planner.handler",
+                                       timeout=Duration.minutes(2))
+        for t in (data.stores, data.skus, data.config, data.weather, data.riders):
+            t.grant_read_data(rider_plan_fn)
+        data.shiftplans.grant_write_data(rider_plan_fn)
+        scheduler.Schedule(
+            self, "RiderPlanDaily",
+            description="Plan tomorrow's rider supply gap at 16:05 IST",
+            schedule=scheduler.ScheduleExpression.cron(minute="5", hour="16", time_zone=TimeZone.ASIA_KOLKATA),
+            target=targets.LambdaInvoke(rider_plan_fn),
+        )
+
+    def order_state_machine(self, flow_fn: lambda_.Function) -> sfn.StateMachine:
+        """One execution per order. The Wait states are the timers: no polling, no clock Lambda."""
+        def step(name: str, step_name: str) -> tasks.LambdaInvoke:
+            return tasks.LambdaInvoke(
+                self, name,
+                lambda_function=flow_fn,
+                payload=sfn.TaskInput.from_object({"step": step_name,
+                                                   "order_id": sfn.JsonPath.string_at("$.order_id")}),
+                output_path="$.Payload",  # pass only our function's return value to the next state
+            )
+
+        call = step("CallRider", "call")
+        call.add_retry(errors=["NoRiderAvailable"], interval=Duration.seconds(60),
+                       max_attempts=20, backoff_rate=1.0)  # wait for a rider to come back, up to ~20 min
+
+        chain = (step("PlanDispatch", "plan")
+                 .next(sfn.Wait(self, "WaitUntilCallTime", time=sfn.WaitTime.timestamp_path("$.call_at")))
+                 .next(call)
+                 .next(sfn.Wait(self, "WaitUntilPickup", time=sfn.WaitTime.timestamp_path("$.pickup_at")))
+                 .next(step("PickAndHandOver", "pickup"))
+                 .next(sfn.Wait(self, "WaitUntilDelivered", time=sfn.WaitTime.timestamp_path("$.delivered_at")))
+                 .next(step("Deliver", "deliver")))
+        return sfn.StateMachine(
+            self, "OrderFlowMachine",
+            state_machine_name=f"{PREFIX}-order-flow",
+            definition_body=sfn.DefinitionBody.from_chainable(chain),
+            timeout=Duration.hours(2),
+        )
+
+    def grant_routes(self, fn: lambda_.Function) -> None:
+        fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["geo-routes:CalculateRouteMatrix", "geo-routes:CalculateRoutes"],
+            resources=[f"arn:aws:geo-routes:{self.region}::provider/default"],
+        ))
 
     def python_fn(self, name: str, handler: str, *, timeout: Duration = Duration.seconds(60),
                   memory: int = 256, extra_env: dict | None = None) -> lambda_.Function:

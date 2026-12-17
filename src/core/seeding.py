@@ -5,6 +5,7 @@ import json
 import random
 from datetime import datetime, timedelta
 
+from core.geo import point_near
 from core.timeutil import to_iso
 
 
@@ -50,6 +51,31 @@ def initial_inventory(stores: list[dict], skus: list[dict], profile: list[float]
             stock.append({"pk": key, "store_id": store["store_id"], "sku_id": sku["sku_id"],
                           "available": total, "reserved": 0})
     return batches, stock
+
+
+SHIFTS = [(6, 15), (6, 15), (6, 15), (10, 19), (10, 19), (15, 24), (15, 24), (15, 24)]
+
+
+def initial_riders(stores: list[dict], per_store: int, seed: int = 42) -> list[dict]:
+    """Riders parked within ~2.5 km of their store. Shift pattern (local hours) deliberately
+    leaves 00:00-06:00 uncovered: that pre-dawn fog window is where the supply plan shows gaps."""
+    rng = random.Random(seed + 1)
+    riders = []
+    for store in (s for s in stores if s["kind"] == "store"):
+        short = store["store_id"].replace("DS-", "")
+        for n in range(per_store):
+            lat, lon = point_near(rng, store["lat"], store["lon"], 2.5)
+            start, end = SHIFTS[n % len(SHIFTS)]
+            riders.append({
+                "rider_id": f"R-{short}-{n + 1:02d}",
+                "store_id": store["store_id"],
+                "lat": round(lat, 6),
+                "lon": round(lon, 6),
+                "status": "available",
+                "shift_start": start,
+                "shift_end": end,
+            })
+    return riders
 
 
 def config_items(config: dict) -> list[dict]:
