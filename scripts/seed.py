@@ -51,7 +51,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--wipe-batches", action="store_true")
+    parser.add_argument("--only", nargs="+", choices=["stores", "skus", "config", "inventory"],
+                        help="seed only these parts, e.g. --only config")
     args = parser.parse_args()
+    parts = set(args.only or ["stores", "skus", "config", "inventory"])
 
     stores = json.loads((ROOT / "data/stores.json").read_text())
     skus = json.loads((ROOT / "data/skus.json").read_text())
@@ -66,11 +69,15 @@ def main() -> None:
     batches, stock = initial_inventory(stores, skus, config["hourly_profile"],
                                        now=datetime.now(timezone.utc), seed=args.seed)
     print("Seeding:")
-    put_all(t["stores"], stores)
-    put_all(t["skus"], skus)
-    put_all(t["config"], config_items(config))
-    put_all(t["batches"], batches)
-    put_all(t["stock"], stock)
+    if "stores" in parts:
+        put_all(t["stores"], stores)
+    if "skus" in parts:
+        put_all(t["skus"], skus)
+    if "config" in parts:
+        put_all(t["config"], config_items(config))
+    if "inventory" in parts:
+        put_all(t["batches"], batches)
+        put_all(t["stock"], stock)
 
 
 if __name__ == "__main__":

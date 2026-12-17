@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
-IST = timezone(timedelta(hours=5, minutes=30))
+from core.timeutil import IST
 
 # Defaults match data/config.json. Kept here too so this module works without the Config table.
 FOG_BANDS = {"very_dense": 50, "dense": 200, "moderate": 500, "shallow": 1000}       # IMD, metres

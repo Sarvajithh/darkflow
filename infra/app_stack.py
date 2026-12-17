@@ -1,4 +1,7 @@
-from aws_cdk import Duration, RemovalPolicy, Stack
+from aws_cdk import Duration, RemovalPolicy, Stack, TimeZone
+from aws_cdk import aws_events as events
+from aws_cdk import aws_events_targets as event_targets
+from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_scheduler as scheduler
@@ -6,53 +9,107 @@ from aws_cdk import aws_scheduler_targets as targets
 from constructs import Construct
 
 from infra.data_stack import DataStack
+from infra.names import PREFIX, TABLES
+
+# Claude Haiku through the India cross-region inference profile (routes within Indian regions).
+OFFER_MODEL_ID = "in.anthropic.claude-haiku-5-5"
+OFFER_FOUNDATION_MODEL = "anthropic.claude-haiku-5-5"
 
 
 class AppStack(Stack):
-    """Lambdas, schedules and queues. Grows phase by phase."""
+    """Lambdas, schedules, the event bus. Grows phase by phase."""
 
     def __init__(self, scope: Construct, construct_id: str, *, data: DataStack, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.data = data
 
-        weather_fn = self.python_fn(
-            "WeatherFetcher",
-            handler="handlers.weather_fetcher.handler",
-            env={
-                "STORES_TABLE": data.stores.table_name,
-                "WEATHER_TABLE": data.weather.table_name,
-            },
-            timeout=Duration.seconds(60),
-        )
+        self.bus = events.EventBus(self, "Bus", event_bus_name=f"{PREFIX}-bus")
+        # Every function gets every table name; what it may actually touch is set by the grants below.
+        self.common_env = {f"{k.upper()}_TABLE": getattr(data, k).table_name for k in TABLES}
+        self.common_env["BUS_NAME"] = self.bus.event_bus_name
+
+        # ---------------------------------------------------------------- Phase 0: weather
+        weather_fn = self.python_fn("WeatherFetcher", "handlers.weather_fetcher.handler")
         data.stores.grant_read_data(weather_fn)
         data.weather.grant_write_data(weather_fn)
-
         scheduler.Schedule(
-            self,
-            "WeatherHourly",
+            self, "WeatherHourly",
             description="Refresh fog, temperature and air-quality forecasts every hour",
             schedule=scheduler.ScheduleExpression.rate(Duration.hours(1)),
             target=targets.LambdaInvoke(weather_fn),
         )
 
-    def python_fn(self, name: str, *, handler: str, env: dict, timeout: Duration) -> lambda_.Function:
+        # ---------------------------------------------------------------- Act 2: the Shelf
+        planner_fn = self.python_fn("ReplenishmentPlanner", "handlers.replenishment_planner.handler",
+                                    timeout=Duration.minutes(2), memory=512)
+        for t in (data.stores, data.skus, data.config, data.batches, data.weather):
+            t.grant_read_data(planner_fn)
+        data.trucks.grant_write_data(planner_fn)
+        scheduler.Schedule(
+            self, "PlannerDaily",
+            description="Plan tomorrow's truck loads at 16:00 IST",
+            schedule=scheduler.ScheduleExpression.cron(minute="0", hour="16", time_zone=TimeZone.ASIA_KOLKATA),
+            target=targets.LambdaInvoke(planner_fn),
+        )
+
+        ops_fn = self.python_fn("InventoryOps", "handlers.inventory_ops.handler")
+        data.skus.grant_read_data(ops_fn)
+        data.batches.grant_read_write_data(ops_fn)
+        data.stock.grant_read_write_data(ops_fn)
+
+        scanner_fn = self.python_fn("AtRiskScanner", "handlers.at_risk_scanner.handler",
+                                    timeout=Duration.minutes(5), memory=512)
+        for t in (data.stores, data.skus, data.config, data.weather):
+            t.grant_read_data(scanner_fn)
+        data.batches.grant_read_write_data(scanner_fn)
+        data.stock.grant_read_write_data(scanner_fn)
+        data.ledger.grant_write_data(scanner_fn)
+        self.bus.grant_put_events_to(scanner_fn)
+        scheduler.Schedule(
+            self, "AtRiskHourly",
+            description="Write off expired stock and flag stock that will not sell in time",
+            schedule=scheduler.ScheduleExpression.rate(Duration.hours(1)),
+            target=targets.LambdaInvoke(scanner_fn),
+        )
+
+        markdown_fn = self.python_fn("MarkdownAction", "handlers.markdown_action.handler",
+                                     extra_env={"OFFER_MODEL_ID": OFFER_MODEL_ID})
+        for t in (data.skus, data.config):
+            t.grant_read_data(markdown_fn)
+        data.stock.grant_read_write_data(markdown_fn)
+        data.ledger.grant_write_data(markdown_fn)
+        # An inference profile needs permission on the profile AND on the model in each region it routes to.
+        markdown_fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["bedrock:InvokeModel"],
+            resources=[
+                f"arn:aws:bedrock:{self.region}:{self.account}:inference-profile/{OFFER_MODEL_ID}",
+                f"arn:aws:bedrock:*::foundation-model/{OFFER_FOUNDATION_MODEL}",
+            ],
+        ))
+        events.Rule(
+            self, "AtRiskToMarkdown",
+            event_bus=self.bus,
+            event_pattern=events.EventPattern(source=["darkflow.shelf"], detail_type=["batch.at_risk"]),
+            targets=[event_targets.LambdaFunction(markdown_fn)],
+        )
+
+    def python_fn(self, name: str, handler: str, *, timeout: Duration = Duration.seconds(60),
+                  memory: int = 256, extra_env: dict | None = None) -> lambda_.Function:
         """Every function ships the whole src/ folder (core + handlers). It's small, and it avoids a
         Lambda layer."""
         log_group = logs.LogGroup(
-            self,
-            f"{name}Logs",
+            self, f"{name}Logs",
             retention=logs.RetentionDays.ONE_WEEK,
             removal_policy=RemovalPolicy.DESTROY,
         )
         return lambda_.Function(
-            self,
-            name,
+            self, name,
             runtime=lambda_.Runtime.PYTHON_3_14,
             architecture=lambda_.Architecture.ARM_64,
             handler=handler,
             code=lambda_.Code.from_asset("src", exclude=["**/__pycache__"]),
-            environment=env,
+            environment={**self.common_env, **(extra_env or {})},
             timeout=timeout,
-            memory_size=256,
+            memory_size=memory,
             log_group=log_group,
         )

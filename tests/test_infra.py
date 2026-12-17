@@ -32,3 +32,16 @@ def test_weather_lambda_and_hourly_schedule():
         "Architectures": ["arm64"],
     })
     app.has_resource_properties("AWS::Scheduler::Schedule", {"ScheduleExpression": "rate(1 hour)"})
+
+
+def test_act2_functions_bus_and_rule():
+    _, app = synth()
+    app.resource_count_is("AWS::Lambda::Function", 5)
+    app.has_resource_properties("AWS::Events::EventBus", {"Name": "darkflow-bus"})
+    app.has_resource_properties("AWS::Events::Rule", {
+        "EventPattern": {"source": ["darkflow.shelf"], "detail-type": ["batch.at_risk"]},
+    })
+    app.has_resource_properties("AWS::Scheduler::Schedule", {
+        "ScheduleExpression": "cron(0 16 * * ? *)",
+        "ScheduleExpressionTimezone": "Asia/Kolkata",
+    })

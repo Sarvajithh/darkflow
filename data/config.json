@@ -31,5 +31,32 @@
     "_source": "PM2.5 breakpoints (ug/m3) from India's National AQI; applied to hourly values as an approximation.",
     "good": 30, "satisfactory": 60, "moderate": 90, "poor": 120, "very_poor": 250
   },
-  "aqi_demand_uplift": {"good": 1.0, "satisfactory": 1.0, "moderate": 1.0, "poor": 1.03, "very_poor": 1.07, "severe": 1.12}
+  "aqi_demand_uplift": {"good": 1.0, "satisfactory": 1.0, "moderate": 1.0, "poor": 1.03, "very_poor": 1.07, "severe": 1.12},
+
+  "ordering": {
+    "_why": "stockout_penalty (Rs/unit) prices in the lost customer, not just the lost margin.",
+    "stockout_penalty": 20,
+    "coverage_hours": 24,
+    "sellable_buffer_hours": 12,
+    "default_arrival_local": "06:00"
+  },
+
+  "at_risk": {
+    "_why": "A batch is checked once it is within min(max_hours, shelf_share x shelf life) of expiry.",
+    "max_hours": 24,
+    "shelf_share": 0.33,
+    "lookahead_hours": 48
+  },
+
+  "markdown_ladder": [
+    {"max_unsold_share": 0.25, "pct": 15},
+    {"max_unsold_share": 0.5, "pct": 25},
+    {"max_unsold_share": 1.0, "pct": 40}
+  ],
+
+  "offers": {
+    "_why": "Bedrock writes bundle copy only for at-risk stock worth at least min_value_rs.",
+    "enabled": true,
+    "min_value_rs": 300
+  }
 }
