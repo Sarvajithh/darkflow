@@ -34,5 +34,12 @@ def next_local_time(now: datetime, hhmm: str) -> datetime:
     return target.astimezone(timezone.utc)
 
 
+def local_at(day: str, hhmm: str) -> datetime:
+    """An IST wall-clock time on an IST date, e.g. ("2026-12-19", "04:30"), returned in UTC."""
+    h, m = (int(x) for x in hhmm.split(":"))
+    y, mo, d = (int(x) for x in day.split("-"))
+    return datetime(y, mo, d, h, m, tzinfo=IST).astimezone(timezone.utc)
+
+
 def local_date(dt: datetime) -> str:
     return dt.astimezone(IST).date().isoformat()

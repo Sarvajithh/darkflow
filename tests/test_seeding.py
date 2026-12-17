@@ -46,3 +46,15 @@ def test_sort_key_orders_oldest_expiry_first():
 def test_config_items_skip_notes():
     keys = {i["key"] for i in config_items(CONFIG)}
     assert "_note" not in keys and "festivals" in keys
+
+
+def test_lean_shelves_follow_the_truck_cycle_not_the_seed_time():
+    """Whenever you seed, yesterday's milk is under half its life by the next 07:00 rush."""
+    from core.timeutil import from_iso, local_at
+    for now in (datetime(2026, 12, 17, 16, 0, tzinfo=timezone.utc),   # 21:30 IST
+                datetime(2026, 12, 17, 23, 0, tzinfo=timezone.utc)):  # 04:30 IST
+        batches, _ = initial_inventory(STORES, SKUS, CONFIG["hourly_profile"], now=now, lean=True)
+        rush = local_at("2026-12-18", "07:00")
+        milk = [b for b in batches if b["pk"] == "DS-SAKET#MILK-TONED-500"]
+        assert milk and all((from_iso(b["expiry"]) - rush).total_seconds() / 3600 < 0.5 * 48 for b in milk)
+        assert not any(from_iso(b["expiry"]) <= now for b in batches)  # nothing already expired

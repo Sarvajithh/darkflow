@@ -1,5 +1,5 @@
-"""Daily at 16:00 IST: decide tomorrow's truck load for every store (what and how much).
-Act 1 will later decide WHEN each truck leaves; for now arrival is assumed at the morning slot."""
+"""First step of the 16:00 IST night plan: tomorrow's truck load for every store (what and how much).
+The truck planner then decides WHEN each truck leaves; the load assumes the usual morning arrival."""
 
 import json
 from datetime import datetime, timedelta, timezone

@@ -6,34 +6,48 @@ import random
 from datetime import datetime, timedelta
 
 from core.geo import point_near
-from core.timeutil import to_iso
+from core.timeutil import local_at, local_date, next_local_time, to_iso
 
 
 def initial_inventory(stores: list[dict], skus: list[dict], profile: list[float],
-                      now: datetime, seed: int = 42) -> tuple[list[dict], list[dict]]:
+                      now: datetime, seed: int = 42, lean: bool = False) -> tuple[list[dict], list[dict]]:
     """Returns (batches, stock).
 
     Each store gets two batches per SKU: an older one partway through its shelf life, and a
     fresher one. That mix is what FEFO and at-risk detection need to have something to do.
+    lean=True stocks the way a dark store looks just before its next morning truck: thin shelves
+    holding what the last two daily trucks brought (bought at 03:00 on each of the previous two
+    mornings). Expiry follows from those purchase times, not from when this script runs, so
+    yesterday's milk is past half its life by the morning rush whatever time you seed.
     """
     rng = random.Random(seed)
     now = now.replace(minute=0, second=0, microsecond=0)
     day_factor = sum(profile)  # one day's demand = base units/hour x this
     batches, stock = [], []
+    next_truck_day = local_date(next_local_time(now, "06:00"))
+    last_bought = local_at(next_truck_day, "03:00") - timedelta(days=1)
 
     for store in (s for s in stores if s["kind"] == "store"):
         for sku in skus:
             key = f"{store['store_id']}#{sku['sku_id']}"
             daily = sku["base_units_per_hour"] * day_factor
             shelf = sku["shelf_life_h"]
-            plan = [
-                ("OLD", rng.uniform(0.3, 0.6), rng.uniform(0.2, 0.5)),
-                ("NEW", rng.uniform(0.6, 1.0), rng.uniform(0.8, 1.0)),
-            ]
+            if lean:
+                # (tag, quantity as a share of a day's demand, expiry)
+                plan = [
+                    ("OLD", rng.uniform(0.1, 0.2), last_bought - timedelta(days=1) + timedelta(hours=shelf)),
+                    ("NEW", rng.uniform(0.15, 0.3), last_bought + timedelta(hours=shelf)),
+                ]
+            else:
+                plan = [
+                    ("OLD", rng.uniform(0.3, 0.6), now + timedelta(hours=round(shelf * rng.uniform(0.2, 0.5)))),
+                    ("NEW", rng.uniform(0.6, 1.0), now + timedelta(hours=round(shelf * rng.uniform(0.8, 1.0)))),
+                ]
             total = 0
-            for tag, qty_share, life_left in plan:
+            for tag, qty_share, expiry in plan:
+                if expiry <= now:
+                    continue  # short-life stock from two days ago is already gone
                 qty = max(1, round(daily * qty_share))
-                expiry = now + timedelta(hours=round(shelf * life_left))
                 batch_id = f"INIT-{tag}"
                 batches.append({
                     "pk": key,

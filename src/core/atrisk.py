@@ -12,7 +12,7 @@ def threshold_hours(sku: dict, cfg: dict) -> float:
     return min(r["max_hours"], sku["shelf_life_h"] * r["shelf_share"])
 
 
-def _demand_until(hourly_p50: list[float], hours: float) -> float:
+def demand_until(hourly_p50: list[float], hours: float) -> float:
     """Forecast demand from the start of the forecast up to `hours` later, counting part-hours."""
     full = int(hours)
     total = sum(hourly_p50[:full])
@@ -28,7 +28,7 @@ def projected_unsold(batches: list[dict], hourly_p50: list[float], start: dateti
     out, consumed = [], 0.0
     for b in sellable_batches(batches, now):
         hours = (from_iso(b["expiry"]) - start).total_seconds() / 3600
-        capacity = max(0.0, _demand_until(hourly_p50, hours) - consumed)
+        capacity = max(0.0, demand_until(hourly_p50, hours) - consumed)
         sold = min(b["qty"], capacity)
         consumed += sold
         out.append({

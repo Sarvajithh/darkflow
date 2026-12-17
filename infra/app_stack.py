@@ -47,13 +47,7 @@ class AppStack(Stack):
                                     timeout=Duration.minutes(2), memory=512)
         for t in (data.stores, data.skus, data.config, data.batches, data.weather):
             t.grant_read_data(planner_fn)
-        data.trucks.grant_write_data(planner_fn)
-        scheduler.Schedule(
-            self, "PlannerDaily",
-            description="Plan tomorrow's truck loads at 16:00 IST",
-            schedule=scheduler.ScheduleExpression.cron(minute="0", hour="16", time_zone=TimeZone.ASIA_KOLKATA),
-            target=targets.LambdaInvoke(planner_fn),
-        )
+        data.trucks.grant_write_data(planner_fn)  # runs inside the night-plan workflow (below)
 
         ops_fn = self.python_fn("InventoryOps", "handlers.inventory_ops.handler")
         data.skus.grant_read_data(ops_fn)
@@ -124,12 +118,72 @@ class AppStack(Stack):
                                        timeout=Duration.minutes(2))
         for t in (data.stores, data.skus, data.config, data.weather, data.riders):
             t.grant_read_data(rider_plan_fn)
-        data.shiftplans.grant_write_data(rider_plan_fn)
+        data.shiftplans.grant_write_data(rider_plan_fn)  # runs inside the night-plan workflow (below)
+
+        # ---------------------------------------------------------------- Act 1: the Night Plan
+        truck_plan_fn = self.python_fn("TruckPlanner", "handlers.truck_planner.handler",
+                                       timeout=Duration.minutes(2), memory=512)
+        for t in (data.stores, data.skus, data.config, data.batches, data.weather):
+            t.grant_read_data(truck_plan_fn)
+        data.trucks.grant_read_write_data(truck_plan_fn)
+        data.ledger.grant_write_data(truck_plan_fn)
+
+        truck_run_fn = self.python_fn("TruckRun", "handlers.truck_run.handler")
+        data.skus.grant_read_data(truck_run_fn)
+        for t in (data.trucks, data.batches, data.stock):
+            t.grant_read_write_data(truck_run_fn)
+        data.ledger.grant_write_data(truck_run_fn)
+
+        night = self.night_plan_machine(planner_fn, truck_plan_fn, rider_plan_fn, truck_run_fn)
         scheduler.Schedule(
-            self, "RiderPlanDaily",
-            description="Plan tomorrow's rider supply gap at 16:05 IST",
-            schedule=scheduler.ScheduleExpression.cron(minute="5", hour="16", time_zone=TimeZone.ASIA_KOLKATA),
-            target=targets.LambdaInvoke(rider_plan_fn),
+            self, "NightPlanDaily",
+            description="Plan tonight's truck loads, departures and tomorrow's riders at 16:00 IST",
+            schedule=scheduler.ScheduleExpression.cron(minute="0", hour="16", time_zone=TimeZone.ASIA_KOLKATA),
+            target=targets.StepFunctionsStartExecution(
+                night, input=scheduler.ScheduleTargetInput.from_object({"demo": False})),
+        )
+
+    def night_plan_machine(self, planner_fn, truck_plan_fn, rider_plan_fn, truck_run_fn) -> sfn.StateMachine:
+        """16:00 plan -> wait -> 03:00 re-check -> every truck departs and arrives on its own timer."""
+        def run(name: str, step_name: str) -> tasks.LambdaInvoke:
+            return tasks.LambdaInvoke(
+                self, name, lambda_function=truck_run_fn,
+                payload=sfn.TaskInput.from_object({"step": step_name,
+                                                   "truck_id": sfn.JsonPath.string_at("$.truck_id"),
+                                                   "plan_date": sfn.JsonPath.string_at("$.plan_date")}),
+                result_path=sfn.JsonPath.DISCARD,  # keep the truck's times for the next Wait
+            )
+
+        one_truck = (sfn.Wait(self, "WaitUntilDeparture", time=sfn.WaitTime.timestamp_path("$.go_at"))
+                     .next(run("Depart", "depart"))
+                     .next(sfn.Wait(self, "WaitUntilArrival", time=sfn.WaitTime.timestamp_path("$.arrive_by")))
+                     .next(run("ArriveAndInward", "arrive")))
+        trucks = sfn.Map(self, "RunEveryTruck", items_path=sfn.JsonPath.string_at("$.trucks"))
+        trucks.item_processor(one_truck)
+
+        chain = (tasks.LambdaInvoke(self, "PlanLoads", lambda_function=planner_fn,
+                                    payload=sfn.TaskInput.from_object({}),
+                                    result_path=sfn.JsonPath.DISCARD)
+                 .next(tasks.LambdaInvoke(self, "PlanDepartures", lambda_function=truck_plan_fn,
+                                          payload=sfn.TaskInput.from_object({
+                                              "step": "plan", "options": sfn.JsonPath.entire_payload}),
+                                          output_path="$.Payload"))
+                 .next(tasks.LambdaInvoke(self, "PlanRiders", lambda_function=rider_plan_fn,
+                                          payload=sfn.TaskInput.from_object({}),
+                                          result_path=sfn.JsonPath.DISCARD))
+                 .next(sfn.Wait(self, "WaitUntilRecheck", time=sfn.WaitTime.timestamp_path("$.recheck_at")))
+                 .next(tasks.LambdaInvoke(self, "RecheckFogAndLock", lambda_function=truck_plan_fn,
+                                          payload=sfn.TaskInput.from_object({
+                                              "step": "recheck",
+                                              "plan_date": sfn.JsonPath.string_at("$.plan_date"),
+                                              "demo": sfn.JsonPath.string_at("$.demo")}),
+                                          output_path="$.Payload"))
+                 .next(trucks))
+        return sfn.StateMachine(
+            self, "NightPlanMachine",
+            state_machine_name=f"{PREFIX}-night-plan",
+            definition_body=sfn.DefinitionBody.from_chainable(chain),
+            timeout=Duration.hours(24),
         )
 
     def order_state_machine(self, flow_fn: lambda_.Function) -> sfn.StateMachine:

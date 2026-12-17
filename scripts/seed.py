@@ -51,6 +51,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--wipe-batches", action="store_true")
+    parser.add_argument("--lean", action="store_true",
+                        help="thin evening shelves, as before a morning truck (use with --wipe-batches)")
     all_parts = ["stores", "skus", "config", "inventory", "riders"]
     parser.add_argument("--only", nargs="+", choices=all_parts,
                         help="seed only these parts, e.g. --only config riders")
@@ -68,7 +70,7 @@ def main() -> None:
         wipe(t["batches"], ["pk", "sk"])
 
     batches, stock = initial_inventory(stores, skus, config["hourly_profile"],
-                                       now=datetime.now(timezone.utc), seed=args.seed)
+                                       now=datetime.now(timezone.utc), seed=args.seed, lean=args.lean)
     print("Seeding:")
     if "stores" in parts:
         put_all(t["stores"], stores)

@@ -56,6 +56,43 @@
 
   "weather_source": "live",
 
+  "trucks": {
+    "_why": "One truck per store per morning. Early = beat the fog (night-shift overhead, limited dock slots); regular = normal; wait = let the fog lift and miss part of the rush.",
+    "options": [
+      {"name": "early", "depart_local": "03:30"},
+      {"name": "regular", "depart_local": "04:30"},
+      {"name": "wait", "depart_local": "08:30"},
+      {"name": "wait", "depart_local": "09:00"},
+      {"name": "wait", "depart_local": "09:30"}
+    ],
+    "fallback_speed_kmh": 35,
+    "rush_orders": {
+      "_why": "Lost morning orders, simulated. While the fresh shelf is short, some customers who wanted fresh items give up on the whole order.",
+      "fresh_categories": ["dairy", "bakery", "produce"],
+      "fresh_min_share": 0.5,
+      "fresh_dependent_share": 0.6,
+      "abandon_if_fresh_missing": 0.5,
+      "aov_rs": 180,
+      "aov_sigma": 0.6,
+      "margin_rate": 0.18,
+      "lost_order_penalty_rs": 40,
+      "simulations": 500
+    },
+    "baseline_option": "regular",
+    "early_overhead_rs": 300,
+    "early_dock_slots": 2,
+    "procured_local": "03:00",
+    "rush_start_local": "07:00",
+    "lost_sales_hours": 6,
+    "unload_minutes": 25,
+    "cold_chain_safe_hours": 2.5,
+    "reject_share_per_hour_over": 0.08,
+    "reject_cap": 0.4,
+    "min_shelf_share_at_inward": 0.5,
+    "very_dense_penalty_rs_per_hour": 600,
+    "road_rush": {"hours": [8, 9, 10], "factor": 1.4}
+  },
+
   "order_generator": {
     "_why": "Simulated customers for testing and the demo. Off by default; scripts/generator.py toggles it.",
     "enabled": false,

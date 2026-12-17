@@ -36,7 +36,7 @@ def test_weather_lambda_and_hourly_schedule():
 
 def test_act2_functions_bus_and_rule():
     _, app = synth()
-    app.resource_count_is("AWS::Lambda::Function", 8)
+    app.resource_count_is("AWS::Lambda::Function", 10)
     app.has_resource_properties("AWS::Events::EventBus", {"Name": "darkflow-bus"})
     app.has_resource_properties("AWS::Events::Rule", {
         "EventPattern": {"source": ["darkflow.shelf"], "detail-type": ["batch.at_risk"]},
@@ -49,8 +49,9 @@ def test_act2_functions_bus_and_rule():
 
 def test_act3_order_workflow_and_orders_index():
     data, app = synth()
-    app.resource_count_is("AWS::StepFunctions::StateMachine", 1)
+    app.resource_count_is("AWS::StepFunctions::StateMachine", 2)
     app.has_resource_properties("AWS::StepFunctions::StateMachine", {"StateMachineName": "darkflow-order-flow"})
+    app.has_resource_properties("AWS::StepFunctions::StateMachine", {"StateMachineName": "darkflow-night-plan"})
     data.has_resource_properties("AWS::DynamoDB::Table", {
         "TableName": "darkflow-orders",
         "GlobalSecondaryIndexes": [{"IndexName": "by_store", "KeySchema": [

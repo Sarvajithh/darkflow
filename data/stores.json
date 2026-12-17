@@ -14,7 +14,7 @@
     "lat": 28.5245,
     "lon": 77.2066,
     "receiving_close": "00:00",
-    "receiving_open": "06:00",
+    "receiving_open": "04:00",
     "cold_room_units": 2500,
     "corridors": ["N", "E", "S", "W"]
   },
@@ -25,7 +25,7 @@
     "lat": 28.5921,
     "lon": 77.0460,
     "receiving_close": "00:00",
-    "receiving_open": "06:00",
+    "receiving_open": "04:00",
     "cold_room_units": 2500,
     "corridors": ["N", "E", "S", "W"]
   },
@@ -36,7 +36,7 @@
     "lat": 28.5700,
     "lon": 77.3260,
     "receiving_close": "00:00",
-    "receiving_open": "06:00",
+    "receiving_open": "04:00",
     "cold_room_units": 2200,
     "corridors": ["N", "E", "S", "W"]
   },
@@ -47,7 +47,7 @@
     "lat": 28.4690,
     "lon": 77.0640,
     "receiving_close": "00:00",
-    "receiving_open": "06:00",
+    "receiving_open": "04:00",
     "cold_room_units": 2800,
     "corridors": ["N", "E", "S", "W"]
   },
@@ -58,7 +58,7 @@
     "lat": 28.6304,
     "lon": 77.2773,
     "receiving_close": "00:00",
-    "receiving_open": "06:00",
+    "receiving_open": "04:00",
     "cold_room_units": 2000,
     "corridors": ["N", "E", "S", "W"]
   }

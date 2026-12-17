@@ -20,6 +20,8 @@ ALIASES = {
     "generator": "OrderGenerator",
     "flow": "OrderFlow",
     "riderplan": "RiderPlanner",
+    "trucks": "TruckPlanner",
+    "truckrun": "TruckRun",
 }
 
 
