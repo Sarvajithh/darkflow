@@ -24,13 +24,22 @@ def handler(event, context):
     pct = markdown_pct(risk["projected_unsold"], risk["units_at_risk"], cfg["markdown_ladder"])
 
     current = from_dynamo(table("stock").get_item(Key={"pk": pk}).get("Item", {}))
-    # The scanner re-flags every hour. Only act when the markdown is new, deeper or longer.
-    if current.get("markdown_pct", 0) >= pct and current.get("markdown_until", "") >= risk["until"]:
-        return {"skipped": "markdown already in place", "pk": pk}
+    wants_offer = (cfg["offers"]["enabled"]
+                   and risk["projected_unsold"] * sku["price"] >= cfg["offers"]["min_value_rs"])
+    # The scanner re-flags every hour. Only act when the markdown is new, deeper or longer,
+    # or when an offer is still missing (e.g. Bedrock failed last time).
+    markdown_in_place = (current.get("markdown_pct", 0) >= pct
+                         and current.get("markdown_until", "") >= risk["until"])
+    if markdown_in_place:
+        if not wants_offer or current.get("offer_text"):
+            return {"skipped": "markdown already in place", "pk": pk}
+        offer = bundle_copy(sku, current["markdown_pct"], list(skus.values()))
+        if offer:  # offer-only retry: no new ledger event, the markdown itself is unchanged
+            table("stock").update_item(Key={"pk": pk}, UpdateExpression="SET offer_text = :o",
+                                       ExpressionAttributeValues={":o": offer})
+        return {"pk": pk, "offer_retry": bool(offer), "offer_text": offer}
 
-    offer = None
-    if cfg["offers"]["enabled"] and risk["projected_unsold"] * sku["price"] >= cfg["offers"]["min_value_rs"]:
-        offer = bundle_copy(sku, pct, list(skus.values()))
+    offer = bundle_copy(sku, pct, list(skus.values())) if wants_offer else None
 
     update = "SET markdown_pct = :p, markdown_until = :u, markdown_reason = :r"
     values = {":p": pct, ":u": risk["until"],
