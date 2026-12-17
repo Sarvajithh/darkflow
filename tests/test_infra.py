@@ -17,7 +17,7 @@ def synth():
 
 def test_on_demand_tables():
     data, _ = synth()
-    data.resource_count_is("AWS::DynamoDB::Table", 11)
+    data.resource_count_is("AWS::DynamoDB::Table", 12)
     data.has_resource_properties("AWS::DynamoDB::Table", {
         "TableName": "darkflow-weather",
         "TimeToLiveSpecification": {"AttributeName": "expires_at", "Enabled": True},
@@ -36,7 +36,7 @@ def test_weather_lambda_and_hourly_schedule():
 
 def test_act2_functions_bus_and_rule():
     _, app = synth()
-    app.resource_count_is("AWS::Lambda::Function", 10)
+    app.resource_count_is("AWS::Lambda::Function", 12)
     app.has_resource_properties("AWS::Events::EventBus", {"Name": "darkflow-bus"})
     app.has_resource_properties("AWS::Events::Rule", {
         "EventPattern": {"source": ["darkflow.shelf"], "detail-type": ["batch.at_risk"]},
@@ -58,3 +58,13 @@ def test_act3_order_workflow_and_orders_index():
             {"AttributeName": "store_id", "KeyType": "HASH"},
             {"AttributeName": "created_at", "KeyType": "RANGE"}], "Projection": {"ProjectionType": "ALL"}}],
     })
+
+
+def test_safe_checkout_api_queue_and_table():
+    data, app = synth()
+    data.has_resource_properties("AWS::DynamoDB::Table", {"TableName": "darkflow-checkouts"})
+    app.has_resource_properties("AWS::ApiGatewayV2::Api", {"Name": "darkflow-api", "ProtocolType": "HTTP"})
+    app.has_resource_properties("AWS::ApiGatewayV2::Route", {"RouteKey": "POST /checkout", "AuthorizationType": "AWS_IAM"})
+    app.resource_count_is("AWS::ApiGatewayV2::Route", 5)
+    app.has_resource_properties("AWS::SQS::Queue", {"QueueName": "darkflow-hold-release"})
+    app.has_resource_properties("AWS::Lambda::EventSourceMapping", {"FunctionResponseTypes": ["ReportBatchItemFailures"]})

@@ -18,4 +18,5 @@ TABLES = {
     "ledger": f"{PREFIX}-ledger",
     "weather": f"{PREFIX}-weather",
     "shiftplans": f"{PREFIX}-shiftplans",
+    "checkouts": f"{PREFIX}-checkouts",
 }

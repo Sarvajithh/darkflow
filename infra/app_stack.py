@@ -1,9 +1,14 @@
-from aws_cdk import Duration, RemovalPolicy, Stack, TimeZone
+from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack, TimeZone
+from aws_cdk import aws_apigatewayv2 as apigw
+from aws_cdk import aws_apigatewayv2_authorizers as apigw_auth
+from aws_cdk import aws_apigatewayv2_integrations as apigw_int
 from aws_cdk import aws_events as events
 from aws_cdk import aws_events_targets as event_targets
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
+from aws_cdk import aws_lambda_event_sources as event_sources
 from aws_cdk import aws_logs as logs
+from aws_cdk import aws_sqs as sqs
 from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_scheduler_targets as targets
 from aws_cdk import aws_stepfunctions as sfn
@@ -29,6 +34,15 @@ class AppStack(Stack):
         # Every function gets every table name; what it may actually touch is set by the grants below.
         self.common_env = {f"{k.upper()}_TABLE": getattr(data, k).table_name for k in TABLES}
         self.common_env["BUS_NAME"] = self.bus.event_bus_name
+        # Safe checkout's release timer: each hold sends itself a message delayed by the hold time.
+        self.release_queue = sqs.Queue(
+            self, "HoldReleaseQueue",
+            queue_name=f"{PREFIX}-hold-release",
+            visibility_timeout=Duration.minutes(6),  # >= 6x the release function's timeout, as AWS advises
+            dead_letter_queue=sqs.DeadLetterQueue(
+                max_receive_count=5, queue=sqs.Queue(self, "HoldReleaseDLQ", queue_name=f"{PREFIX}-hold-release-dlq")),
+        )
+        self.common_env["RELEASE_QUEUE_URL"] = self.release_queue.queue_url
 
         # ---------------------------------------------------------------- Phase 0: weather
         weather_fn = self.python_fn("WeatherFetcher", "handlers.weather_fetcher.handler")
@@ -105,6 +119,8 @@ class AppStack(Stack):
         for t in (data.stores, data.skus, data.config, data.weather):
             t.grant_read_data(gen_fn)
         data.stock.grant_read_write_data(gen_fn)
+        data.checkouts.grant_read_write_data(gen_fn)
+        self.release_queue.grant_send_messages(gen_fn)
         data.orders.grant_write_data(gen_fn)
         self.order_flow.grant_start_execution(gen_fn)
         scheduler.Schedule(
@@ -142,6 +158,37 @@ class AppStack(Stack):
             target=targets.StepFunctionsStartExecution(
                 night, input=scheduler.ScheduleTargetInput.from_object({"demo": False})),
         )
+
+        # ---------------------------------------------------------------- Safe checkout
+        checkout_fn = self.python_fn("CheckoutApi", "handlers.checkout.handler", memory=512)
+        release_fn = self.python_fn("HoldRelease", "handlers.reservation_release.handler")
+        for fn in (checkout_fn, release_fn):
+            for t in (data.skus, data.config):
+                t.grant_read_data(fn)
+            for t in (data.checkouts, data.stock):
+                t.grant_read_write_data(fn)
+            data.ledger.grant_write_data(fn)
+        data.batches.grant_read_write_data(checkout_fn)  # shelf counts correct batch quantities
+        self.release_queue.grant_send_messages(checkout_fn)
+        release_fn.add_event_source(event_sources.SqsEventSource(
+            self.release_queue, batch_size=10, report_batch_item_failures=True))
+        scheduler.Schedule(
+            self, "HoldSweep",
+            description="Release any unpaid hold whose timer message was missed",
+            schedule=scheduler.ScheduleExpression.rate(Duration.minutes(15)),
+            target=targets.LambdaInvoke(release_fn),
+        )
+
+        # Every route needs a SigV4-signed request (IAM auth): no anonymous stock holding.
+        api = apigw.HttpApi(self, "Api", api_name=f"{PREFIX}-api",
+                            default_authorizer=apigw_auth.HttpIamAuthorizer())
+        checkout_integration = apigw_int.HttpLambdaIntegration("CheckoutIntegration", checkout_fn)
+        for method, path in [(apigw.HttpMethod.POST, "/checkout"), (apigw.HttpMethod.GET, "/checkout/{id}"),
+                             (apigw.HttpMethod.POST, "/checkout/{id}/pay"),
+                             (apigw.HttpMethod.POST, "/checkout/{id}/cancel"),
+                             (apigw.HttpMethod.POST, "/stock/count")]:
+            api.add_routes(path=path, methods=[method], integration=checkout_integration)
+        CfnOutput(self, "ApiUrl", value=api.api_endpoint)
 
     def night_plan_machine(self, planner_fn, truck_plan_fn, rider_plan_fn, truck_run_fn) -> sfn.StateMachine:
         """16:00 plan -> wait -> 03:00 re-check -> every truck departs and arrives on its own timer."""

@@ -1,10 +1,10 @@
-"""Store-floor operations: inward, checkout, pick, scan_check.
+"""Store-floor operations: inward, pick, scan_check.
 
-One Lambda with an "action" field, rather than four Lambdas: they share all their code and
-permissions, and an API route per action can point at the same function later.
+One Lambda with an "action" field, rather than one Lambda per action: they share all their code
+and permissions.
 
 Stock model:
-  checkout:  available -> reserved   (customer has paid; units are promised)
+  checkout:  available -> reserved   (handlers/checkout.py: whole cart, held until paid or expired)
   pick:      reserved  -> gone        (units physically leave, taken from the oldest batches)
   inward:    new batch + available up
 """
@@ -17,13 +17,13 @@ from botocore.exceptions import ClientError
 
 from core.inventory import batch_pk, check_scan, new_batch, plan_picks
 from core.timeutil import from_iso
-from handlers.common import client, ddb, load_skus, query_batches, table, table_name
+from handlers.common import client, ddb, load_skus, query_batches, table_name
 
 
 def handler(event, context):
     action = event.get("action")
     now = datetime.now(timezone.utc)
-    actions = {"inward": inward, "checkout": checkout, "pick": pick, "scan_check": scan_check}
+    actions = {"inward": inward, "pick": pick, "scan_check": scan_check}  # checkout: handlers/checkout.py
     if action not in actions:
         return {"ok": False, "reason": f"unknown action {action!r}", "actions": list(actions)}
     result = actions[action](event, now)
@@ -59,24 +59,6 @@ def inward(event, now):
             return {"ok": False, "reason": "duplicate_batch", "batch_id": batch["batch_id"]}
         raise
     return {"ok": True, "batch": batch}
-
-
-def checkout(event, now):
-    """{"action":"checkout","store_id":..,"sku_id":..,"qty":..}. Minimal version; P2 adds
-    idempotency keys, multi-item carts and reservation expiry."""
-    qty = int(event["qty"])
-    try:
-        table("stock").update_item(
-            Key={"pk": batch_pk(event["store_id"], event["sku_id"])},
-            UpdateExpression="SET available = available - :q, reserved = reserved + :q",
-            ConditionExpression="available >= :q",  # never sell stock we don't have
-            ExpressionAttributeValues={":q": qty},
-        )
-    except ClientError as exc:
-        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
-            return {"ok": False, "reason": "insufficient_stock"}
-        raise
-    return {"ok": True, "reserved": qty}
 
 
 def pick(event, now):

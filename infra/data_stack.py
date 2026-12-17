@@ -45,3 +45,5 @@ class DataStack(Stack):
         # pk = point id (hub/store), sk = hour (ISO). Old forecasts expire on their own via TTL.
         self.weather = table("weather", "point_id", "hour", ttl="expires_at")
         self.shiftplans = table("shiftplans", "store_id", "plan_date")  # rider gap per hour, per day
+        # One item per checkout attempt, keyed by the app's idempotency key: a retry finds it.
+        self.checkouts = table("checkouts", "checkout_id")

@@ -93,9 +93,19 @@
     "road_rush": {"hours": [8, 9, 10], "factor": 1.4}
   },
 
+  "checkout": {
+    "_why": "Units are held while the customer pays; an unpaid hold is released by a delayed SQS message.",
+    "hold_seconds": 600,
+    "min_hold_seconds": 30,
+    "max_hold_seconds": 900,
+    "max_lines": 25,
+    "conflict_retries": 4
+  },
+
   "order_generator": {
     "_why": "Simulated customers for testing and the demo. Off by default; scripts/generator.py toggles it.",
     "enabled": false,
+    "abandon_rate": 0.05,
     "items_mean": 3.0,
     "drop_radius_km": 3.0
   },
