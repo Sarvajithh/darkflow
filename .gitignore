@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# CDK
+cdk.out/
+cdk.context.json
+
+# Secrets and local config: never commit
+.env
+*.pem
+credentials*
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

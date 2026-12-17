@@ -1,0 +1,65 @@
+[
+  {
+    "store_id": "HUB-KUNDLI",
+    "kind": "hub",
+    "name": "Mother hub, Kundli (NH44)",
+    "lat": 28.8780,
+    "lon": 77.1250,
+    "dock_slots": 2
+  },
+  {
+    "store_id": "DS-SAKET",
+    "kind": "store",
+    "name": "Saket",
+    "lat": 28.5245,
+    "lon": 77.2066,
+    "receiving_close": "00:00",
+    "receiving_open": "06:00",
+    "cold_room_units": 2500,
+    "corridors": ["N", "E", "S", "W"]
+  },
+  {
+    "store_id": "DS-DWARKA",
+    "kind": "store",
+    "name": "Dwarka Sector 12",
+    "lat": 28.5921,
+    "lon": 77.0460,
+    "receiving_close": "00:00",
+    "receiving_open": "06:00",
+    "cold_room_units": 2500,
+    "corridors": ["N", "E", "S", "W"]
+  },
+  {
+    "store_id": "DS-NOIDA18",
+    "kind": "store",
+    "name": "Noida Sector 18",
+    "lat": 28.5700,
+    "lon": 77.3260,
+    "receiving_close": "00:00",
+    "receiving_open": "06:00",
+    "cold_room_units": 2200,
+    "corridors": ["N", "E", "S", "W"]
+  },
+  {
+    "store_id": "DS-GURUGRAM29",
+    "kind": "store",
+    "name": "Gurugram Sector 29",
+    "lat": 28.4690,
+    "lon": 77.0640,
+    "receiving_close": "00:00",
+    "receiving_open": "06:00",
+    "cold_room_units": 2800,
+    "corridors": ["N", "E", "S", "W"]
+  },
+  {
+    "store_id": "DS-LAXMINAGAR",
+    "kind": "store",
+    "name": "Laxmi Nagar",
+    "lat": 28.6304,
+    "lon": 77.2773,
+    "receiving_close": "00:00",
+    "receiving_open": "06:00",
+    "cold_room_units": 2000,
+    "corridors": ["N", "E", "S", "W"]
+  }
+]

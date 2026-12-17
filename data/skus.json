@@ -1,0 +1,20 @@
+[
+  {"sku_id": "MILK-TONED-500", "name": "Toned milk 500 ml", "category": "dairy", "zone": "chilled", "shelf_life_h": 48, "cost": 26, "price": 30, "base_units_per_hour": 14.0, "cold_elasticity": 1.15},
+  {"sku_id": "MILK-FULL-500", "name": "Full cream milk 500 ml", "category": "dairy", "zone": "chilled", "shelf_life_h": 48, "cost": 31, "price": 36, "base_units_per_hour": 9.0, "cold_elasticity": 1.20},
+  {"sku_id": "CURD-400", "name": "Curd 400 g", "category": "dairy", "zone": "chilled", "shelf_life_h": 96, "cost": 38, "price": 48, "base_units_per_hour": 5.0, "cold_elasticity": 0.90},
+  {"sku_id": "PANEER-200", "name": "Paneer 200 g", "category": "dairy", "zone": "chilled", "shelf_life_h": 120, "cost": 75, "price": 95, "base_units_per_hour": 3.0, "cold_elasticity": 1.20},
+  {"sku_id": "BUTTER-100", "name": "Butter 100 g", "category": "dairy", "zone": "chilled", "shelf_life_h": 720, "cost": 52, "price": 60, "base_units_per_hour": 2.5, "cold_elasticity": 1.10},
+  {"sku_id": "BREAD-WHITE", "name": "White bread 400 g", "category": "bakery", "zone": "ambient", "shelf_life_h": 72, "cost": 35, "price": 45, "base_units_per_hour": 6.0, "cold_elasticity": 1.10},
+  {"sku_id": "BREAD-BROWN", "name": "Brown bread 400 g", "category": "bakery", "zone": "ambient", "shelf_life_h": 72, "cost": 42, "price": 55, "base_units_per_hour": 3.0, "cold_elasticity": 1.05},
+  {"sku_id": "PAV-6", "name": "Pav (pack of 6)", "category": "bakery", "zone": "ambient", "shelf_life_h": 60, "cost": 25, "price": 35, "base_units_per_hour": 2.0, "cold_elasticity": 1.10},
+  {"sku_id": "EGGS-6", "name": "Eggs (pack of 6)", "category": "eggs", "zone": "ambient", "shelf_life_h": 240, "cost": 42, "price": 54, "base_units_per_hour": 5.0, "cold_elasticity": 1.25},
+  {"sku_id": "SPINACH-250", "name": "Spinach 250 g", "category": "produce", "zone": "chilled", "shelf_life_h": 36, "cost": 18, "price": 30, "base_units_per_hour": 4.0, "cold_elasticity": 1.25},
+  {"sku_id": "METHI-250", "name": "Methi 250 g", "category": "produce", "zone": "chilled", "shelf_life_h": 36, "cost": 16, "price": 28, "base_units_per_hour": 2.5, "cold_elasticity": 1.20},
+  {"sku_id": "CARROT-500", "name": "Red carrots 500 g", "category": "produce", "zone": "chilled", "shelf_life_h": 120, "cost": 22, "price": 35, "base_units_per_hour": 4.0, "cold_elasticity": 1.30},
+  {"sku_id": "PEAS-500", "name": "Green peas 500 g", "category": "produce", "zone": "chilled", "shelf_life_h": 96, "cost": 30, "price": 45, "base_units_per_hour": 3.0, "cold_elasticity": 1.25},
+  {"sku_id": "ORANGE-1KG", "name": "Oranges 1 kg", "category": "produce", "zone": "ambient", "shelf_life_h": 168, "cost": 55, "price": 80, "base_units_per_hour": 2.5, "cold_elasticity": 1.20},
+  {"sku_id": "HALWA-250", "name": "Gajar halwa 250 g", "category": "sweets", "zone": "chilled", "shelf_life_h": 72, "cost": 120, "price": 180, "base_units_per_hour": 1.5, "cold_elasticity": 1.60},
+  {"sku_id": "GAJAK-200", "name": "Til gajak 200 g", "category": "sweets", "zone": "ambient", "shelf_life_h": 720, "cost": 70, "price": 110, "base_units_per_hour": 1.5, "cold_elasticity": 1.50},
+  {"sku_id": "PLUMCAKE-400", "name": "Plum cake 400 g", "category": "sweets", "zone": "ambient", "shelf_life_h": 336, "cost": 160, "price": 240, "base_units_per_hour": 0.8, "cold_elasticity": 1.10},
+  {"sku_id": "ICECREAM-500", "name": "Vanilla ice cream 500 ml", "category": "frozen", "zone": "frozen", "shelf_life_h": 4320, "cost": 140, "price": 199, "base_units_per_hour": 1.2, "cold_elasticity": 0.60}
+]

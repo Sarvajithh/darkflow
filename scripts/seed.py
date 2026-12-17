@@ -1,0 +1,77 @@
+"""Loads data/*.json into the deployed tables and generates the starting inventory.
+
+Run from the repo root:  AWS_PROFILE=hack python -m scripts.seed
+Safe to re-run: items are overwritten by key. Batches from a previous run with different expiry
+times are NOT removed; use --wipe-batches for a clean reset.
+"""
+
+import argparse
+import json
+import sys
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+
+import boto3
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))  # so we can reuse core/ exactly as the Lambdas do
+
+from core.seeding import config_items, initial_inventory  # noqa: E402
+from infra.names import TABLES  # noqa: E402
+
+
+def to_dynamo(value):
+    """boto3 rejects Python floats; DynamoDB numbers must be Decimal."""
+    if isinstance(value, float):
+        return Decimal(str(value))
+    if isinstance(value, list):
+        return [to_dynamo(v) for v in value]
+    if isinstance(value, dict):
+        return {k: to_dynamo(v) for k, v in value.items()}
+    return value
+
+
+def put_all(table, items: list[dict]) -> None:
+    with table.batch_writer() as batch:
+        for item in items:
+            batch.put_item(Item=to_dynamo(item))
+    print(f"  {table.name}: {len(items)} items")
+
+
+def wipe(table, key_names: list[str]) -> None:
+    scan = table.scan(ProjectionExpression=", ".join(key_names))
+    with table.batch_writer() as batch:
+        for item in scan["Items"]:
+            batch.delete_item(Key={k: item[k] for k in key_names})
+    print(f"  wiped {table.name}: {len(scan['Items'])} items")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--wipe-batches", action="store_true")
+    args = parser.parse_args()
+
+    stores = json.loads((ROOT / "data/stores.json").read_text())
+    skus = json.loads((ROOT / "data/skus.json").read_text())
+    config = json.loads((ROOT / "data/config.json").read_text())
+
+    db = boto3.resource("dynamodb")
+    t = {k: db.Table(name) for k, name in TABLES.items()}
+
+    if args.wipe_batches:
+        wipe(t["batches"], ["pk", "sk"])
+
+    batches, stock = initial_inventory(stores, skus, config["hourly_profile"],
+                                       now=datetime.now(timezone.utc), seed=args.seed)
+    print("Seeding:")
+    put_all(t["stores"], stores)
+    put_all(t["skus"], skus)
+    put_all(t["config"], config_items(config))
+    put_all(t["batches"], batches)
+    put_all(t["stock"], stock)
+
+
+if __name__ == "__main__":
+    main()

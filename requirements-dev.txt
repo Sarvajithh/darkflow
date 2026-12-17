@@ -1,0 +1,5 @@
+# Local development only. Lambdas use just the standard library and boto3 (built into the runtime).
+aws-cdk-lib>=2.200.0,<3
+constructs>=10.0.0,<11
+boto3
+pytest

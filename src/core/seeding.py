@@ -1,0 +1,59 @@
+"""Builds the starting inventory for each dark store. Pure function: same inputs and seed give the
+same output, so a demo can be reset to exactly the same state."""
+
+import json
+import random
+from datetime import datetime, timedelta
+
+from core.timeutil import to_iso
+
+
+def initial_inventory(stores: list[dict], skus: list[dict], profile: list[float],
+                      now: datetime, seed: int = 42) -> tuple[list[dict], list[dict]]:
+    """Returns (batches, stock).
+
+    Each store gets two batches per SKU: an older one partway through its shelf life, and a
+    fresher one. That mix is what FEFO and at-risk detection need to have something to do.
+    """
+    rng = random.Random(seed)
+    now = now.replace(minute=0, second=0, microsecond=0)
+    day_factor = sum(profile)  # one day's demand = base units/hour x this
+    batches, stock = [], []
+
+    for store in (s for s in stores if s["kind"] == "store"):
+        for sku in skus:
+            key = f"{store['store_id']}#{sku['sku_id']}"
+            daily = sku["base_units_per_hour"] * day_factor
+            shelf = sku["shelf_life_h"]
+            plan = [
+                ("OLD", rng.uniform(0.3, 0.6), rng.uniform(0.2, 0.5)),
+                ("NEW", rng.uniform(0.6, 1.0), rng.uniform(0.8, 1.0)),
+            ]
+            total = 0
+            for tag, qty_share, life_left in plan:
+                qty = max(1, round(daily * qty_share))
+                expiry = now + timedelta(hours=round(shelf * life_left))
+                batch_id = f"INIT-{tag}"
+                batches.append({
+                    "pk": key,
+                    "sk": f"{to_iso(expiry)}#{batch_id}",
+                    "store_id": store["store_id"],
+                    "sku_id": sku["sku_id"],
+                    "batch_id": batch_id,
+                    "qty": qty,
+                    "expiry": to_iso(expiry),
+                    "received_at": to_iso(now),
+                    "bin": f"{sku['zone'][0].upper()}-{rng.randint(1, 40):02d}",
+                    "status": "active",
+                })
+                total += qty
+            stock.append({"pk": key, "store_id": store["store_id"], "sku_id": sku["sku_id"],
+                          "available": total, "reserved": 0})
+    return batches, stock
+
+
+def config_items(config: dict) -> list[dict]:
+    """One Config-table item per top-level key, with the value stored as a JSON string.
+    A string avoids DynamoDB's float-to-Decimal conversion for nested config; we only ever
+    read whole values anyway."""
+    return [{"key": k, "value_json": json.dumps(v)} for k, v in config.items() if not k.startswith("_")]

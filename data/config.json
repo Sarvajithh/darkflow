@@ -1,0 +1,35 @@
+{
+  "_note": "Every number here is an illustrative assumption, not operator data. Tune freely.",
+
+  "hourly_profile": [0.2, 0.15, 0.1, 0.1, 0.15, 0.3, 0.7, 1.6, 2.0, 1.7, 1.2, 1.0,
+                     1.1, 1.0, 0.9, 0.9, 1.1, 1.4, 1.9, 2.1, 1.9, 1.4, 0.8, 0.4],
+
+  "festivals": [
+    {"date": "2026-12-24", "name": "Christmas Eve", "multipliers": {"sweets": 1.8, "bakery": 1.3, "dairy": 1.1}},
+    {"date": "2026-12-25", "name": "Christmas", "multipliers": {"sweets": 2.0, "bakery": 1.4, "dairy": 1.15}},
+    {"date": "2026-12-31", "name": "New Year's Eve", "multipliers": {"sweets": 2.5, "dairy": 1.4, "frozen": 1.5, "bakery": 1.3}},
+    {"date": "2027-01-01", "name": "New Year's Day", "multipliers": {"sweets": 1.6, "dairy": 1.2}},
+    {"date": "2027-01-13", "name": "Lohri", "multipliers": {"sweets": 2.5, "produce": 1.2}},
+    {"date": "2027-01-14", "name": "Makar Sankranti", "multipliers": {"sweets": 2.0, "dairy": 1.2}}
+  ],
+
+  "temperature_bands": [
+    {"label": "cold_wave", "max_c": 4.0, "strength": 1.0},
+    {"label": "cold", "max_c": 10.0, "strength": 0.5},
+    {"label": "normal", "max_c": 99.0, "strength": 0.0}
+  ],
+
+  "fog_bands": {
+    "_source": "Visibility thresholds follow IMD fog categories (metres).",
+    "very_dense": 50, "dense": 200, "moderate": 500, "shallow": 1000
+  },
+
+  "fog_travel_slowdown": {"none": 1.0, "shallow": 1.15, "moderate": 1.4, "dense": 2.0, "very_dense": 2.8},
+  "fog_demand_uplift": {"none": 1.0, "shallow": 1.0, "moderate": 1.03, "dense": 1.08, "very_dense": 1.12},
+
+  "aqi_bands": {
+    "_source": "PM2.5 breakpoints (ug/m3) from India's National AQI; applied to hourly values as an approximation.",
+    "good": 30, "satisfactory": 60, "moderate": 90, "poor": 120, "very_poor": 250
+  },
+  "aqi_demand_uplift": {"good": 1.0, "satisfactory": 1.0, "moderate": 1.0, "poor": 1.03, "very_poor": 1.07, "severe": 1.12}
+}
