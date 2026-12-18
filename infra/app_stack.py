@@ -153,8 +153,10 @@ class AppStack(Stack):
         night = self.night_plan_machine(planner_fn, truck_plan_fn, rider_plan_fn, truck_run_fn)
         scheduler.Schedule(
             self, "NightPlanDaily",
-            description="Plan tonight's truck loads, departures and tomorrow's riders at 16:00 IST",
-            schedule=scheduler.ScheduleExpression.cron(minute="0", hour="16", time_zone=TimeZone.ASIA_KOLKATA),
+            description="Plan tonight's truck loads, departures and tomorrow's riders at 22:00 IST",
+            # 22:00: the latest the night shift, riders and the warehouse can still be told, and
+            # late enough that the evening airport report shows whether fog is setting in.
+            schedule=scheduler.ScheduleExpression.cron(minute="0", hour="22", time_zone=TimeZone.ASIA_KOLKATA),
             target=targets.StepFunctionsStartExecution(
                 night, input=scheduler.ScheduleTargetInput.from_object({"demo": False})),
         )
@@ -166,6 +168,15 @@ class AppStack(Stack):
         for t in (data.stores, data.skus, data.config, data.weather, data.trucks):
             t.grant_read_data(savings_fn)
         data.results.grant_read_write(savings_fn)
+
+        # ---------------------------------------------------------------- Winter backtest
+        backtest_fn = self.python_fn("WinterBacktest", "handlers.winter_backtest.handler",
+                                     timeout=Duration.minutes(15), memory=1769,  # 1769 MB = one full vCPU
+                                     extra_env={"RESULTS_BUCKET": data.results.bucket_name})
+        for t in (data.skus, data.config):
+            t.grant_read_data(backtest_fn)
+        data.results.grant_read_write(backtest_fn)
+        self.winter_backtest_machine(backtest_fn)
 
         # ---------------------------------------------------------------- Safe checkout
         checkout_fn = self.python_fn("CheckoutApi", "handlers.checkout.handler", memory=512)
@@ -198,8 +209,44 @@ class AppStack(Stack):
             api.add_routes(path=path, methods=[method], integration=checkout_integration)
         CfnOutput(self, "ApiUrl", value=api.api_endpoint)
 
+    def winter_backtest_machine(self, fn: lambda_.Function) -> sfn.StateMachine:
+        """Prepare -> fetch every city's fog (3 at a time, polite to the archives) -> replay every
+        chunk of stores (8 at a time, under a new account's Lambda concurrency limit) -> summarise."""
+        def call(name: str, payload: dict, **kwargs) -> tasks.LambdaInvoke:
+            return tasks.LambdaInvoke(self, name, lambda_function=fn,
+                                      payload=sfn.TaskInput.from_object(payload), **kwargs)
+
+        fetch = call("FetchCityFog", {"step": "fetch", "city": sfn.JsonPath.string_at("$.city"),
+                                      "refetch": sfn.JsonPath.string_at("$.refetch")})
+        fetch.add_retry(errors=["States.ALL"], interval=Duration.seconds(30), max_attempts=3, backoff_rate=2)
+        replay = call("ReplayWinter", {"step": "run", "run_id": sfn.JsonPath.string_at("$.run_id"),
+                                       "city": sfn.JsonPath.string_at("$.city"),
+                                       "index": sfn.JsonPath.number_at("$.index"),
+                                       "variant": sfn.JsonPath.string_at("$.variant")})
+        replay.add_retry(errors=["Lambda.TooManyRequestsException"], interval=Duration.seconds(30),
+                         max_attempts=6, backoff_rate=1.5)
+        cities = sfn.Map(self, "FetchEveryCity", items_path="$.cities", max_concurrency=3,
+                         result_path=sfn.JsonPath.DISCARD)
+        cities.item_processor(fetch)
+        chunks = sfn.Map(self, "ReplayEveryChunk", items_path="$.items", max_concurrency=8,
+                         result_path=sfn.JsonPath.DISCARD)  # results go to S3, not through the workflow
+        chunks.item_processor(replay)
+
+        chain = (call("Prepare", {"step": "prepare", "options": sfn.JsonPath.entire_payload},
+                      output_path="$.Payload")
+                 .next(cities)
+                 .next(chunks)
+                 .next(call("Summarise", {"step": "summarise", "run_id": sfn.JsonPath.string_at("$.run_id")},
+                            output_path="$.Payload")))
+        return sfn.StateMachine(
+            self, "WinterBacktestMachine",
+            state_machine_name=f"{PREFIX}-winter-backtest",
+            definition_body=sfn.DefinitionBody.from_chainable(chain),
+            timeout=Duration.hours(2),
+        )
+
     def night_plan_machine(self, planner_fn, truck_plan_fn, rider_plan_fn, truck_run_fn) -> sfn.StateMachine:
-        """16:00 plan -> wait -> 03:00 re-check -> every truck departs and arrives on its own timer."""
+        """22:00 plan -> wait -> 03:00 re-check -> every truck departs and arrives on its own timer."""
         def run(name: str, step_name: str) -> tasks.LambdaInvoke:
             return tasks.LambdaInvoke(
                 self, name, lambda_function=truck_run_fn,

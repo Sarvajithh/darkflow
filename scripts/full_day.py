@@ -49,7 +49,7 @@ def run(per_store: int) -> None:
     night_arn = machine_arn()
     others = sfn.list_executions(stateMachineArn=night_arn, statusFilter="RUNNING")["executions"]
     if others:
-        print(f"Warning: {len(others)} night plan(s) already running (e.g. the 16:00 schedule). "
+        print(f"Warning: {len(others)} night plan(s) already running (e.g. the 22:00 schedule). "
               "Stop them in the console so they don't overwrite tonight's trucks.\n")
 
     print("1. Fog rolls in")

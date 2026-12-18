@@ -12,8 +12,9 @@ Each piece's saving is the step from one store to the next, so nothing is counte
 decision on the Darkflow side calls the same core functions the live system uses.
 
 Weather: {"fog_band", "temp_c", "aqi_band"} rows keyed by UTC ISO hour, like the live system.
-Each day carries three views of it: what the planner saw at 16:00 ("plan"), at 03:00 ("recheck"),
-and what really happened ("actual"). Decisions use the first two; outcomes use the last.
+Each day carries three views of it: what the planner saw at 22:00 the night before ("plan"), at
+03:00 ("recheck"), and what really happened ("actual"). Decisions use the first two; outcomes use
+the last. An optional "riders" view is a stricter 22:00 view for rider bookings (see core.backtest).
 """
 
 import math
@@ -147,7 +148,7 @@ def truck_outcome(option: dict, store: dict, day: str, points: list[str], weathe
 
 def choose_departures(stores: list[dict], states: dict, orders: dict, day: dict, skus: dict, cfg: dict,
                       seed: int) -> dict:
-    """The night truck planner for one hub: book early slots on the 16:00 view, re-check at 03:00
+    """The night truck planner for one hub: book early slots on the 22:00 view, re-check at 03:00
     (only booked trucks may still go early), exactly like the live workflow."""
     t, td = cfg["trucks"], cfg["twin_day"]
     slots = max(1, round(len(stores) * t["early_dock_slots"] / 5))  # Delhi: 2 early slots per 5 stores
@@ -176,18 +177,19 @@ def choose_departures(stores: list[dict], states: dict, orders: dict, day: dict,
 def rider_costs(orders_by_hour: list[float], day: dict, roster: list[dict], skus: dict, cfg: dict,
                 darkflow: bool) -> dict:
     """Hour by hour: how many orders the riders who actually show up can carry, and what the
-    overflow costs. Darkflow books extra riders a day ahead where its 16:00 plan shows a gap, and
-    puts two nearby orders on one trip at busy hours."""
+    overflow costs. Darkflow books extra riders the night before where its 22:00 plan shows a gap,
+    and puts two nearby orders on one trip at busy hours."""
     r, td, ro = cfg["riders"], cfg["twin_day"], cfg["trucks"]["rush_orders"]
     hours = hours_of(day["date"])
     items = cfg["order_generator"]["items_mean"]
     extra = [0] * 24
     if darkflow:
+        view = day.get("riders") or day["plan"]
         plan = plan_hours([{
             "hour": to_iso(h), "local_hour": i,
-            "orders": sum(mean_units(s, h, day["plan"], cfg) for s in skus.values()) / items,
-            "fog_band": (day["plan"].get(to_iso(h)) or {}).get("fog_band"),
-            "temp_c": (day["plan"].get(to_iso(h)) or {}).get("temp_c"),
+            "orders": sum(mean_units(s, h, view, cfg) for s in skus.values()) / items,
+            "fog_band": (view.get(to_iso(h)) or {}).get("fog_band"),
+            "temp_c": (view.get(to_iso(h)) or {}).get("temp_c"),
         } for i, h in enumerate(hours)], roster, r, late_order_rs(r, ro))
         extra = [p["book"] for p in plan]
     backlog = late = cancelled = 0.0

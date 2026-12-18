@@ -36,20 +36,20 @@ def test_weather_lambda_and_hourly_schedule():
 
 def test_act2_functions_bus_and_rule():
     _, app = synth()
-    app.resource_count_is("AWS::Lambda::Function", 13)
+    app.resource_count_is("AWS::Lambda::Function", 14)
     app.has_resource_properties("AWS::Events::EventBus", {"Name": "darkflow-bus"})
     app.has_resource_properties("AWS::Events::Rule", {
         "EventPattern": {"source": ["darkflow.shelf"], "detail-type": ["batch.at_risk"]},
     })
     app.has_resource_properties("AWS::Scheduler::Schedule", {
-        "ScheduleExpression": "cron(0 16 * * ? *)",
+        "ScheduleExpression": "cron(0 22 * * ? *)",
         "ScheduleExpressionTimezone": "Asia/Kolkata",
     })
 
 
 def test_act3_order_workflow_and_orders_index():
     data, app = synth()
-    app.resource_count_is("AWS::StepFunctions::StateMachine", 2)
+    app.resource_count_is("AWS::StepFunctions::StateMachine", 3)
     app.has_resource_properties("AWS::StepFunctions::StateMachine", {"StateMachineName": "darkflow-order-flow"})
     app.has_resource_properties("AWS::StepFunctions::StateMachine", {"StateMachineName": "darkflow-night-plan"})
     data.has_resource_properties("AWS::DynamoDB::Table", {
@@ -80,3 +80,10 @@ def test_day_savings_lambda_and_private_results_bucket():
     app.has_resource_properties("AWS::Lambda::Function", {
         "Handler": "handlers.day_savings.handler", "MemorySize": 1024, "Timeout": 300,
     })
+
+
+def test_winter_backtest_workflow():
+    _, app = synth()
+    app.has_resource_properties("AWS::StepFunctions::StateMachine", {"StateMachineName": "darkflow-winter-backtest"})
+    app.has_resource_properties("AWS::Lambda::Function", {
+        "Handler": "handlers.winter_backtest.handler", "Timeout": 900, "MemorySize": 1769})

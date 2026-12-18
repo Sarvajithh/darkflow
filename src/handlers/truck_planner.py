@@ -1,7 +1,7 @@
 """Night truck planner: when should each store's morning truck leave the hub?
 
 Two steps, both run by the night-plan workflow:
-  plan    (16:00 IST)  cost every departure option per truck and book the night-shift (early) slots.
+  plan    (22:00 IST)  cost every departure option per truck and book the night-shift (early) slots.
   recheck (03:00 IST)  same costs with the freshest fog forecast; lock departures and log the saving
                        against the baseline (everyone leaves at the regular time).
 
@@ -49,7 +49,7 @@ def handler(event, context):
         options_by_truck[key["truck_id"]] = costs
         ctx[key["truck_id"]] = (store, key, base_min, points)
 
-    # At 03:00 the night shift is already set: only trucks booked early at 16:00 can still go early.
+    # At 03:00 the night shift is already set: only trucks booked early at 22:00 can still go early.
     allowed = None
     if step == "recheck":
         allowed = {tid for tid, tr in trucks.items() if tr.get("booked_option") == "early"}

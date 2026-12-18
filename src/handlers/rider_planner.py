@@ -1,4 +1,4 @@
-"""Daily at 16:05 IST: tomorrow's rider gap per store and hour, with incentive slots.
+"""Nightly at 22:00 IST (inside the night plan): tomorrow's rider gap per store and hour, with incentive slots.
 Pass {"day": "today"} to plan the current day instead (handy while a fog scenario is on)."""
 
 import json

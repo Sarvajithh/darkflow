@@ -167,6 +167,42 @@
     "truck_simulations": 40
   },
 
+  "backtest": {
+    "_why": "Last winter replayed on real airport fog. Darkflow decides at 22:00 and 03:00 only on what had been observed by then; outcomes are scored on what the airport then measured.",
+    "start": "2025-12-01",
+    "end": "2026-01-31",
+    "warmup_days": 7,
+    "stores_per_hub": 10,
+    "max_gap_hours": 2,
+    "low_data_missing_hours": 6,
+    "fog_window_local": [3, 9],
+    "booking_rule": {
+      "_why": "Radiation fog forms on calm nights when the air is nearly saturated. Standard forecaster cues, not tuned on this winter.",
+      "dew_spread_c": 2.0,
+      "calm_wind_ms": 3.0,
+      "likely_band": "dense",
+      "until_local": 9
+    },
+    "variants": {
+      "base": {},
+      "conservative": {
+        "trucks.freshness_hit.drop_after_1h": 0.05,
+        "trucks.freshness_hit.sales_drop_cap": 0.08,
+        "trucks.freshness_hit.refund_rate": 0.03,
+        "twin_day.phantom_order_share": 0.0
+      }
+    },
+    "_cities_why": "Only airports that report all night can score a fog night. Chandigarh, Agra, Dehradun, Ludhiana, Gwalior and Prayagraj publish no night reports in the archive, so they are left out.",
+    "cities": [
+      {"city": "Delhi NCR", "station": "VIDP", "lat": 28.61, "lon": 77.21, "stores": 75, "radius_km": 22, "hub_lat": 28.878, "hub_lon": 77.125},
+      {"city": "Lucknow", "station": "VILK", "lat": 26.85, "lon": 80.95, "stores": 20, "radius_km": 10, "hub_km": 14},
+      {"city": "Jaipur", "station": "VIJP", "lat": 26.91, "lon": 75.79, "stores": 15, "radius_km": 9, "hub_km": 14},
+      {"city": "Amritsar", "station": "VIAR", "lat": 31.63, "lon": 74.87, "stores": 15, "radius_km": 8, "hub_km": 12},
+      {"city": "Patna", "station": "VEPT", "lat": 25.59, "lon": 85.14, "stores": 15, "radius_km": 8, "hub_km": 12},
+      {"city": "Varanasi", "station": "VEBN", "lat": 25.32, "lon": 82.99, "stores": 10, "radius_km": 7, "hub_km": 12}
+    ]
+  },
+
   "offers": {
     "_why": "Bedrock writes bundle copy only for at-risk stock worth at least min_value_rs.",
     "enabled": true,

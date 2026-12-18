@@ -1,4 +1,4 @@
-"""First step of the 16:00 IST night plan: tomorrow's truck load for every store (what and how much).
+"""First step of the 22:00 IST night plan: tomorrow's truck load for every store (what and how much).
 The truck planner then decides WHEN each truck leaves; the load assumes the usual morning arrival."""
 
 import json
