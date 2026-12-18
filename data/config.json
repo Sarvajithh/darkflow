@@ -190,7 +190,11 @@
         "trucks.freshness_hit.sales_drop_cap": 0.08,
         "trucks.freshness_hit.refund_rate": 0.03,
         "twin_day.phantom_order_share": 0.0
-      }
+      },
+      "_rule_why": "The rule sweep: the same winter with the 22:00 fog rule made off, stricter and looser, to show what fewer false alarms would cost in missed fog. Base is the rule we chose before running it.",
+      "rule_off": {"backtest.booking_rule.dew_spread_c": -100},
+      "rule_strict": {"backtest.booking_rule.dew_spread_c": 1.0, "backtest.booking_rule.calm_wind_ms": 2.0},
+      "rule_loose": {"backtest.booking_rule.dew_spread_c": 3.0, "backtest.booking_rule.calm_wind_ms": 4.5}
     },
     "_cities_why": "Only airports that report all night can score a fog night. Chandigarh, Agra, Dehradun, Ludhiana, Gwalior and Prayagraj publish no night reports in the archive, so they are left out.",
     "cities": [

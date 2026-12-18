@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Darkflow: dark stores through the winter fog</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<link href="style.css" rel="stylesheet">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="mark"></span>Darkflow</div>
+  <nav>
+    <a href="#winter">The winter</a>
+    <a href="#day">One store, one day</a>
+    <a href="#how">How it works</a>
+    <a href="#wrong">Where we were wrong</a>
+    <a href="#numbers">Our numbers</a>
+    <a href="#tonight">Tonight on AWS</a>
+  </nav>
+  <div class="run" id="run-label">Loading the latest AWS run…</div>
+</header>
+
+<main>
+  <section class="hero" id="winter">
+    <p class="eyebrow" id="eyebrow">Winter 2025–26 · 150 dark stores · 6 cities</p>
+    <h1 id="headline">Loading…</h1>
+    <div class="hero-row">
+      <p class="fine" id="hero-fine"></p>
+      <p class="fine" id="hero-cons"></p>
+    </div>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section class="mapwrap">
+    <div id="map"></div>
+    <div class="map-card night">
+      <div class="night-date" id="night-date">–</div>
+      <div class="night-sub" id="night-sub"></div>
+      <div class="night-cash"><span id="night-cash">₹0</span><span class="lbl">saved so far this winter</span></div>
+    </div>
+    <div class="map-card legend">
+      <span><i class="dot" style="background:var(--orange)"></i>early truck, needed</span>
+      <span><i class="dot" style="background:var(--yellow)"></i>early truck, fog never came</span>
+      <span><i class="dot" style="background:var(--red)"></i>stale stock anyway</span>
+      <span><i class="dot" style="background:var(--ink-3)"></i>ordinary night</span>
+      <span><i class="halo"></i>fog at the airport</span>
+    </div>
+  </section>
+  <div class="controls">
+    <button class="play" id="winter-play" aria-label="Play the winter"><span>▶</span> Play the winter</button>
+    <div class="seg small" id="winter-speed" role="group" aria-label="Speed">
+      <button data-speed="0.5">0.5×</button><button class="on" data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
+    </div>
+    <p class="fine">Each cell below is one night at one city's airport, shaded by the worst visibility from 03:00 to 09:00. Click any night.</p>
+  </div>
+  <div id="strip" class="strip" aria-label="Fog nights by city"></div>
+  <div class="cities" id="cities"></div>
+
+  <section class="how" id="how">
+    <div class="section-head">
+      <h2>How one night works</h2>
+      <p>Fog in North India is mostly radiation fog: it forms on calm, clear winter nights and is thickest from about 03:00 to 09:00, exactly when the fresh-produce truck is on the road. Darkflow has to decide before it can see the fog.</p>
+    </div>
+    <ol class="timeline" id="timeline">
+      <li><span class="t">Evening</span><b>Weather feed</b>The airport's latest report: visibility, temperature, dew point, wind.</li>
+      <li><span class="t">22:00</span><b>Shelf planner</b>Orders tomorrow's stock for each store from its demand, the cold and the fog, oldest stock sold first.</li>
+      <li><span class="t">22:00</span><b>Night truck planner</b>If fog is likely (fog already seen, or calm air near its dew point), books the 03:30 truck instead of 04:30, at ₹300 extra.</li>
+      <li><span class="t">22:00</span><b>Rider dispatch</b>Books extra riders for hours where fog already seen will slow trips past what the roster can carry.</li>
+      <li><span class="t">03:00</span><b>Recheck</b>Looks again with the 03:00 report and the forecast, and locks the departures. It can't add early trucks: the night shift was booked at 22:00.</li>
+      <li><span class="t">All day</span><b>Safe checkout</b>Holds stock for up to 10 minutes while the customer pays, so nobody buys an item that isn't on the shelf.</li>
+    </ol>
+  </section>
+
+  <section class="day" id="day">
+    <div class="section-head">
+      <h2>One store, one day</h2>
+      <p>The same customers and the same fog, played twice. Pick a day.</p>
+    </div>
+    <div class="picks" id="picks"></div>
+    <p class="why" id="pick-why"></p>
+    <div class="day-controls">
+      <button class="play" id="day-play"><span>▶</span> Play the day</button>
+      <div class="seg small" id="day-speed" role="group" aria-label="Speed">
+        <button data-speed="0.5">0.5×</button><button class="on" data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
+      </div>
+      <input type="range" id="day-scrub" min="180" max="1440" step="1" value="180" aria-label="Time of day">
+      <span class="clock" id="day-clock">03:00</span>
+    </div>
+    <div class="twins">
+      <div class="twin">
+        <div class="stage" id="stage-without"></div>
+        <div class="stage-card"><div class="t">Without Darkflow</div><div class="truck" id="truck-without"></div><div class="fog" id="fog-without"></div><div class="stat" id="stat-without"></div></div>
+      </div>
+      <div class="twin">
+        <div class="stage" id="stage-with"></div>
+        <div class="stage-card"><div class="t accent">With Darkflow</div><div class="truck" id="truck-with"></div><div class="fog" id="fog-with"></div><div class="stat" id="stat-with"></div></div>
+      </div>
+    </div>
+    <div class="legend-row">
+      <span><i class="sq" style="background:var(--orange)"></i>truck</span>
+      <span><i class="ln" style="background:var(--blue)"></i>rider and route</span>
+      <span><i class="sq" style="background:var(--yellow)"></i>order waiting</span>
+      <span><i class="sq" style="background:var(--aqua)"></i>delivered on time</span>
+      <span><i class="sq" style="background:var(--red)"></i>late or out of stock</span>
+      <span class="fine">The city is drawn, not mapped; one lit building ≈ 3 orders. Counts and rupees come from the simulation.</span>
+    </div>
+    <div class="day-sum" id="day-sum"></div>
+  </section>
+
+  <section class="wrong" id="wrong">
+    <div class="section-head">
+      <h2>Where we were wrong</h2>
+      <p>Darkflow only knew what had been seen by 22:00 and 03:00. Here is how often that was enough, what each kind of mistake cost, and what we can't claim.</p>
+    </div>
+    <div class="wrong-grid" id="wrong-grid"></div>
+    <h3>Why some mornings still went stale</h3>
+    <div class="reasons" id="reasons"></div>
+    <h3>Could we have had fewer false alarms?</h3>
+    <p class="lede">We ran the same winter with the 22:00 fog rule switched off, made stricter and made looser. A false alarm costs ₹300; a missed fog costs a stale morning, worth thousands. So fewer false alarms is not the goal: more money kept is.</p>
+    <div class="sweep" id="sweep"></div>
+    <h3>City by city</h3>
+    <div class="table-wrap"><table class="grid" id="city-table"></table></div>
+    <h3>What we can't claim</h3>
+    <ul class="limits" id="limits"></ul>
+  </section>
+
+  <section class="numbers" id="numbers">
+    <div class="section-head">
+      <h2>The numbers we assumed</h2>
+      <p>Read straight from the configuration the simulation ran with, so this table can't drift from the result. Change one and rerun the backtest on AWS to see what moves.</p>
+    </div>
+    <div class="assume" id="assume"></div>
+  </section>
+
+  <section class="tonight" id="tonight">
+    <div class="section-head">
+      <h2>Tomorrow's plan, made tonight on AWS</h2>
+      <p>The winter above is a replay. This part runs for real every night on five demo Delhi stores. At 22:00 EventBridge Scheduler starts the night plan in Step Functions, the planners read tonight's weather from the Weather feed, and at 03:00 the trucks are locked. Then the DaySavings Lambda plays tomorrow twice, with and without those decisions, and writes this file. The rupees are expected, simulated savings for decisions that were really made.</p>
+    </div>
+    <ol class="pipeline">
+      <li><span class="t">22:00</span>PlanLoads</li><li><span class="t">22:00</span>PlanDepartures</li><li><span class="t">22:00</span>PlanRiders</li>
+      <li><span class="t">wait</span>Step Functions timer</li><li><span class="t">03:00</span>RecheckFogAndLock</li><li><span class="t">03:00</span>ExpectedSavings</li><li><span class="t">03:30+</span>Each truck departs and arrives</li>
+    </ol>
+    <div id="live"></div>
+  </section>
+</main>
+
+<footer>
+  <p id="method"></p>
+  <p class="aws">Runs on AWS Lambda, Step Functions, EventBridge Scheduler, DynamoDB, SQS, API Gateway, Amazon Location, Amazon Bedrock and S3. This page is served by a Lambda function URL while the account waits for CloudFront verification.</p>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

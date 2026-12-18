@@ -17,6 +17,7 @@ from constructs import Construct
 
 from infra.data_stack import DataStack
 from infra.names import PREFIX, TABLES
+from infra.web import Website
 
 # Claude Haiku through the India cross-region inference profile (routes within Indian regions).
 OFFER_MODEL_ID = "in.anthropic.claude-haiku-5-5"
@@ -150,7 +151,21 @@ class AppStack(Stack):
             t.grant_read_write_data(truck_run_fn)
         data.ledger.grant_write_data(truck_run_fn)
 
-        night = self.night_plan_machine(planner_fn, truck_plan_fn, rider_plan_fn, truck_run_fn)
+        # ---------------------------------------------------------------- The dashboard
+        web = Website(self, "Dashboard", make_fn=lambda name, handler, env: self.python_fn(
+            name, handler, timeout=Duration.seconds(10), extra_env=env))
+
+        # ---------------------------------------------------------------- What it saved (runs inside the night plan, once the trucks are locked)
+        savings_fn = self.python_fn("DaySavings", "handlers.day_savings.handler",
+                                    timeout=Duration.minutes(5), memory=1024,
+                                    extra_env={"RESULTS_BUCKET": data.results.bucket_name,
+                                               "SITE_BUCKET": web.bucket.bucket_name})
+        for t in (data.stores, data.skus, data.config, data.weather, data.trucks):
+            t.grant_read_data(savings_fn)
+        data.results.grant_read_write(savings_fn)
+        web.bucket.grant_put(savings_fn, "data/*")
+
+        night = self.night_plan_machine(planner_fn, truck_plan_fn, rider_plan_fn, truck_run_fn, savings_fn)
         scheduler.Schedule(
             self, "NightPlanDaily",
             description="Plan tonight's truck loads, departures and tomorrow's riders at 22:00 IST",
@@ -161,21 +176,15 @@ class AppStack(Stack):
                 night, input=scheduler.ScheduleTargetInput.from_object({"demo": False})),
         )
 
-        # ---------------------------------------------------------------- What it saved
-        savings_fn = self.python_fn("DaySavings", "handlers.day_savings.handler",
-                                    timeout=Duration.minutes(5), memory=1024,
-                                    extra_env={"RESULTS_BUCKET": data.results.bucket_name})
-        for t in (data.stores, data.skus, data.config, data.weather, data.trucks):
-            t.grant_read_data(savings_fn)
-        data.results.grant_read_write(savings_fn)
-
         # ---------------------------------------------------------------- Winter backtest
         backtest_fn = self.python_fn("WinterBacktest", "handlers.winter_backtest.handler",
                                      timeout=Duration.minutes(15), memory=1769,  # 1769 MB = one full vCPU
-                                     extra_env={"RESULTS_BUCKET": data.results.bucket_name})
+                                     extra_env={"RESULTS_BUCKET": data.results.bucket_name,
+                                                "SITE_BUCKET": web.bucket.bucket_name})
         for t in (data.skus, data.config):
             t.grant_read_data(backtest_fn)
         data.results.grant_read_write(backtest_fn)
+        web.bucket.grant_put(backtest_fn, "data/*")
         self.winter_backtest_machine(backtest_fn)
 
         # ---------------------------------------------------------------- Safe checkout
@@ -245,8 +254,10 @@ class AppStack(Stack):
             timeout=Duration.hours(2),
         )
 
-    def night_plan_machine(self, planner_fn, truck_plan_fn, rider_plan_fn, truck_run_fn) -> sfn.StateMachine:
-        """22:00 plan -> wait -> 03:00 re-check -> every truck departs and arrives on its own timer."""
+    def night_plan_machine(self, planner_fn, truck_plan_fn, rider_plan_fn, truck_run_fn,
+                           savings_fn) -> sfn.StateMachine:
+        """22:00 plan -> wait -> 03:00 re-check -> what tomorrow should save -> every truck departs
+        and arrives on its own timer."""
         def run(name: str, step_name: str) -> tasks.LambdaInvoke:
             return tasks.LambdaInvoke(
                 self, name, lambda_function=truck_run_fn,
@@ -280,7 +291,14 @@ class AppStack(Stack):
                                               "plan_date": sfn.JsonPath.string_at("$.plan_date"),
                                               "demo": sfn.JsonPath.string_at("$.demo")}),
                                           output_path="$.Payload"))
-                 .next(trucks))
+                 # Departures are final now, so this is the plan the trucks will really follow. It
+                 # writes the dashboard's "tonight" file; a failure here must not stop the trucks.
+                 .next(tasks.LambdaInvoke(self, "ExpectedSavings", lambda_function=savings_fn,
+                                          payload=sfn.TaskInput.from_object({
+                                              "plan_date": sfn.JsonPath.string_at("$.plan_date")}),
+                                          result_path=sfn.JsonPath.DISCARD)
+                       .add_catch(sfn.Pass(self, "SavingsSkipped").next(trucks), result_path="$.savings_error")
+                       .next(trucks)))
         return sfn.StateMachine(
             self, "NightPlanMachine",
             state_machine_name=f"{PREFIX}-night-plan",

@@ -93,3 +93,11 @@ def test_trucks_drive_through_route_fog_when_the_store_has_a_route():
     clear = dy.simulate_city([dict(STORE, route_min=100)], week(["none"] * 3), SKUS, CONFIG, departures=regular)[-1]
     # Same store fog (none), same departure: only the road fog differs, and it makes the truck late.
     assert foggy["worlds"]["full"]["truck"]["ready"] > clear["worlds"]["full"]["truck"]["ready"]
+
+
+def test_riders_only_carry_orders_the_shelf_filled():
+    # A regular truck on a dense-fog morning arrives stale, so the no-Darkflow store fills fewer orders.
+    r = dy.simulate_city([STORE], week(["dense"] * 4), SKUS, CONFIG)[-1]
+    assert r["worlds"]["none"]["orders"] < r["worlds"]["full"]["orders"]
+    # Its riders are judged on those orders, not on the orders Darkflow's fuller shelf filled.
+    assert r["riders"]["baseline"]["late_orders"] <= r["riders"]["baseline_on_darkflow_orders"]["late_orders"]

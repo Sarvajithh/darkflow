@@ -4,7 +4,8 @@
   fetch      one city's airport reports (IEM ASOS archive), archived forecast and PM2.5 (Open-Meteo)
              -> backtest/inputs/<start>_<end>/<station>.json. Kept between runs: fetched once.
   run        one work item: replay the winter for its stores -> backtest/runs/<run_id>/chunks/...
-  summarise  every chunk of the run -> backtest/runs/<run_id>/summary.json and backtest/latest.json
+  summarise  every chunk of the run -> backtest/runs/<run_id>/summary.json, backtest/latest.json,
+             and the dashboard's files under data/ in the site bucket (served by CloudFront)
 
 The decisions and the money all come from core (core.backtest, core.day); this file only moves data.
 """
@@ -78,9 +79,10 @@ def fetch(event: dict, cfg: dict) -> dict:
 def run(event: dict, cfg: dict) -> dict:
     city = city_cfg(cfg, event["city"])
     inputs = get_json(inputs_key(cfg, city))
-    days, nights = bt.build_days(inputs["asos_csv"], inputs["forecast"], inputs["air"], cfg)
-    stores = bt.chunk_stores(city, event["index"], cfg)
     variant_cfg = bt.with_variant(cfg, cfg["backtest"]["variants"][event["variant"]])
+    # Built per variant: the sweep variants change how the 22:00 rule reads the weather.
+    days, nights = bt.build_days(inputs["asos_csv"], inputs["forecast"], inputs["air"], variant_cfg)
+    stores = bt.chunk_stores(city, event["index"], cfg)
     results = simulate_city(stores, days, load_skus(), variant_cfg, seed=1,
                             warmup_days=cfg["backtest"]["warmup_days"])
     records = [bt.record(r, city["city"], nights[r["date"]], variant_cfg) for r in results]
@@ -89,6 +91,10 @@ def run(event: dict, cfg: dict) -> dict:
     put_json(key, {"city": city["city"], "variant": event["variant"], "index": event["index"],
                    "stores": stores, "records": records,
                    "nights": {d: n for d, n in nights.items() if d >= start}})
+    if event["variant"] == "base":  # hour-by-hour detail, kept apart so the summary step stays light
+        by_id = {s["store_id"]: s for s in stores}
+        put_json(key.replace("/chunks/base/", "/replays/"),
+                 {f"{r['store_id']}|{r['date']}": bt.replay(r, by_id[r["store_id"]], cfg) for r in results})
     return {"key": key, "store_days": len(records)}
 
 
@@ -100,8 +106,28 @@ def summarise(event: dict, cfg: dict) -> dict:
     summary = {"run_id": event["run_id"], **bt.summarise(chunks, cfg), "stores": bt.store_totals(chunks)}
     key = f"backtest/runs/{event['run_id']}/summary.json"
     put_json(key, summary)
-    put_json("backtest/latest.json", summary)  # the dashboard always reads this one
+    put_json("backtest/latest.json", summary)
+    publish(event["run_id"], summary, chunks, cfg)
     return {"key": key, "chunks": len(chunks), "headline": summary["headline"]}
+
+
+def publish(run_id: str, summary: dict, chunks: list[dict], cfg: dict) -> None:
+    """The dashboard's files, in the site bucket. Raw runs and inputs stay in the private results bucket."""
+    site = os.environ["SITE_BUCKET"]
+    put_json("data/backtest.json", {k: v for k, v in summary.items() if k != "stores"}, site)
+    put_json("data/winter-map.json", bt.winter_map(chunks, cfg), site)
+    base = [r for c in chunks if c["variant"] == "base" for r in c["records"]]
+    picks = bt.pick_replays(base)
+    station = {c["city"]: c["station"] for c in cfg["backtest"]["cities"]}
+    cache = {}
+    for p in picks:
+        chunk = next(c for c in chunks if c["variant"] == "base" and any(s["store_id"] == p["store_id"] for s in c["stores"]))
+        rkey = f"backtest/runs/{run_id}/replays/{station[chunk['city']]}-{chunk['index']}.json"
+        if rkey not in cache:
+            cache[rkey] = get_json(rkey)
+        p["file"] = f"replays/{p['store_id']}_{p['date']}.json"
+        put_json(f"data/{p['file']}", cache[rkey][f"{p['store_id']}|{p['date']}"], site)
+    put_json("data/replays/index.json", picks, site)
 
 
 # ---------------------------------------------------------------- plumbing
@@ -152,5 +178,6 @@ def get_json(key: str):
     return json.loads(s3.get_object(Bucket=bucket(), Key=key)["Body"].read())
 
 
-def put_json(key: str, body) -> None:
-    s3.put_object(Bucket=bucket(), Key=key, Body=json.dumps(body).encode(), ContentType="application/json")
+def put_json(key: str, body, to_bucket: str | None = None) -> None:
+    s3.put_object(Bucket=to_bucket or bucket(), Key=key, Body=json.dumps(body).encode(),
+                  ContentType="application/json")

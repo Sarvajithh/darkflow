@@ -38,6 +38,12 @@ def handler(event, context):
     key = f"savings/live/{plan_date}.json"
     s3.put_object(Bucket=os.environ["RESULTS_BUCKET"], Key=key, Body=json.dumps(body).encode(),
                   ContentType="application/json")
+    # The dashboard's "tonight" strip, in the site bucket that CloudFront serves.
+    s3.put_object(Bucket=os.environ["SITE_BUCKET"], Key="data/live.json",
+                  Body=json.dumps({k: v for k, v in body.items() if k != "stores"} | {
+                      "stores": {sid: {k: st[k] for k in ("cash_saved", "orders_kept", "truck", "dense_fog_hours")}
+                                 for sid, st in body["stores"].items()}}).encode(),
+                  ContentType="application/json")
     out = {"key": key, "plan_date": plan_date, "cash_saved": body["cash_saved"]["total"],
            "orders_kept": body["orders_kept"]["total"], "sanity": body["sanity"]}
     print(json.dumps(out))

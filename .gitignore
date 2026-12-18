@@ -20,3 +20,6 @@ credentials*
 
 # local records of full-day check runs
 runs/
+
+# Local dashboard preview data (the real files live in the site bucket)
+dashboard/data/

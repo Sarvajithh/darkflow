@@ -71,8 +71,9 @@ def test_stores_are_repeatable_and_chunks_even():
     assert sizes == [8, 7]
     assert all(20 < s["route_min"] < 120 for s in bt.make_stores(lucknow, CONFIG))
     total = sum(c["stores"] for c in CONFIG["backtest"]["cities"])
-    per_variant = len(bt.work_items(CONFIG)) // len(CONFIG["backtest"]["variants"])
+    per_variant = sum(1 for w in bt.work_items(CONFIG) if w["variant"] == "base")
     assert total == 150 and per_variant == 17
+    assert not any(w["variant"].startswith("_") for w in bt.work_items(CONFIG))  # notes aren't variants
 
 
 def test_variant_overrides_a_copy():
@@ -124,3 +125,81 @@ def test_summary_counts_cash_calls_and_skips_low_data():
     assert s["trucks"]["early_runs"] == 2 and s["trucks"]["early_needed"] == 1
     assert s["night_calls"]["plan"]["fog_called_and_came"] == 1 and s["night_calls"]["plan"]["false_alarms"] == 1
     assert bt.store_totals(chunks)[0]["cash_saved"] == 700.0
+
+
+def test_replay_numbers_add_up_to_the_simulated_day():
+    from test_day import STORE, week
+    store = {**STORE, "city": "Delhi NCR"}
+    result = dy.simulate_city([store], week(["dense"] * 4), SKUS, CONFIG)[-1]
+    r = bt.replay(result, store, CONFIG)
+    for side in ("without", "with"):
+        assert all(len(r[side][k]) == 24 for k in ("orders", "out_of_stock", "riders", "late", "shared"))
+    assert len(r["fog"]) == 24 and r["fog"][5] == "dense"
+    # The page's "saved" figure is the gap between the two sides' losses.
+    assert abs(r["without"]["cash_lost"] - r["with"]["cash_lost"] - r["savings"]["total"]) < 1.0
+
+
+def test_night_codes_for_the_map():
+    assert bt.night_code(rec("S", "d", 0, truck="early", regular_drop=0.1)) == "E"
+    assert bt.night_code(rec("S", "d", 0, truck="early")) == "e"
+    assert bt.night_code(rec("S", "d", 0, truck_drop=0.2)) == "S"
+    assert bt.night_code(rec("S", "d", 0)) == "."
+    assert bt.night_code(rec("S", "d", 0, low=True)) == "-" and bt.night_code(None) == "-"
+
+
+def test_picks_include_the_failures_and_skip_low_data():
+    records = [rec("S1", "2025-12-01", 3000, truck="early", regular_drop=0.2),
+               rec("S2", "2025-12-01", -200, truck="early"),
+               rec("S3", "2025-12-02", 500, truck_drop=0.3),
+               rec("S4", "2025-12-03", 880),
+               rec("S6", "2025-12-05", 1500),
+               rec("S7", "2025-12-06", 2000, truck="early", regular_drop=0.1),
+               rec("S5", "2025-12-04", 99999, low=True)]
+    picks = {p["label"]: p["store_id"] for p in bt.pick_replays(records)}
+    # S1 is both the biggest day and the best fog morning: Biggest day keeps it, fog morning takes S7.
+    assert picks == {"Biggest day": "S1", "Fog morning, early truck": "S7", "Early truck, no fog": "S2",
+                     "Missed fog": "S3", "Clear day": "S4"}
+
+
+def test_winter_map_has_a_night_for_every_city_and_store():
+    city = CONFIG["backtest"]["cities"][0]["city"]
+    nights = {"2025-12-01": {"actual": True, "plan": True, "low_data": False, "worst_vis_m": 80.0},
+              "2025-12-02": {"actual": False, "plan": False, "low_data": False, "worst_vis_m": 4000.0}}
+    chunks = [{"city": city, "variant": "base", "stores": [{"store_id": "S1", "city": city, "lat": 1, "lon": 2}],
+               "nights": nights,
+               "records": [rec("S1", "2025-12-01", 1000, truck="early", regular_drop=0.1, city=city),
+                           rec("S1", "2025-12-02", 200, city=city)]}]
+    m = bt.winter_map(chunks, CONFIG)
+    assert m["dates"] == ["2025-12-01", "2025-12-02"]
+    first = m["cities"][0]["nights"]
+    assert first[0]["fog"] and first[0]["vis_m"] == 80.0 and first[0]["cash"] == 1000.0
+    assert len(m["cities"]) == len(CONFIG["backtest"]["cities"])
+    assert m["stores"] == [{"store_id": "S1", "city": city, "lat": 1, "lon": 2, "cash": 1200.0, "nights": "E."}]
+
+
+def test_a_stricter_rule_calls_fog_less_often():
+    d = "2025-12-20"
+    yesterday = "2025-12-19"
+    # 22:00 report: clear, but air 1.5 degC from its dew point with 2.5 m/s of wind.
+    obs = {key(yesterday, "21:00"): report(temp_c=8.0, dewpt_c=6.5, wind_ms=2.5)}
+    loose, strict, off = (bt.with_variant(CONFIG, CONFIG["backtest"]["variants"][v])
+                          for v in ("rule_loose", "rule_strict", "rule_off"))
+    assert bt.fog_coming(obs[key(yesterday, "21:00")], loose) == "dense"
+    assert bt.fog_coming(obs[key(yesterday, "21:00")], strict) == "none"
+    assert bt.fog_coming(obs[key(yesterday, "21:00")], off) == "none"
+
+
+def test_summary_publishes_the_assumptions_it_used():
+    rows = bt.assumptions(CONFIG)
+    phantom = next(a for a in rows if a["label"].startswith("Orders sold from stock"))
+    assert phantom["value"] == CONFIG["twin_day"]["phantom_order_share"]
+    assert all(a["source"] for a in rows)
+
+
+def test_stale_mornings_get_a_reason():
+    # d1: only the 03:00 recheck saw it, too late to book a night shift, so it counts as not called.
+    nights = {("A", "d1"): {"plan": False, "recheck": True}, ("A", "d2"): {"plan": True, "recheck": True}}
+    recs = [rec("S1", "d1", 0, truck_drop=0.1), rec("S1", "d2", 0, truck_drop=0.1),
+            rec("S2", "d2", 0, truck="early", truck_drop=0.05), rec("S3", "d2", 0)]
+    assert bt.stale_reasons(recs, nights) == {"fog_not_called": 1, "called_but_no_early_slot": 1,
+                                              "early_truck_still_stale": 1}

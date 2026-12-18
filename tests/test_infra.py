@@ -1,5 +1,7 @@
 """Synthesizes the CDK app without deploying, so CDK mistakes show up here instead of mid-deploy."""
 
+import json
+
 import aws_cdk as cdk
 from aws_cdk.assertions import Template
 
@@ -7,8 +9,8 @@ from infra.app_stack import AppStack
 from infra.data_stack import DataStack
 
 
-def synth():
-    app = cdk.App()
+def synth(context: dict | None = None):
+    app = cdk.App(context=context or {})
     env = cdk.Environment(account="111111111111", region="ap-south-1")
     data = DataStack(app, "Data", env=env)
     appstack = AppStack(app, "App", data=data, env=env)
@@ -36,7 +38,9 @@ def test_weather_lambda_and_hourly_schedule():
 
 def test_act2_functions_bus_and_rule():
     _, app = synth()
-    app.resource_count_is("AWS::Lambda::Function", 14)
+    ours = [r for r in app.find_resources("AWS::Lambda::Function").values()
+            if r["Properties"].get("Runtime") == "python3.14"]
+    assert len(ours) == 15  # 14 + the site server; CDK adds its own helpers (deployment, custom resources)
     app.has_resource_properties("AWS::Events::EventBus", {"Name": "darkflow-bus"})
     app.has_resource_properties("AWS::Events::Rule", {
         "EventPattern": {"source": ["darkflow.shelf"], "detail-type": ["batch.at_risk"]},
@@ -87,3 +91,24 @@ def test_winter_backtest_workflow():
     app.has_resource_properties("AWS::StepFunctions::StateMachine", {"StateMachineName": "darkflow-winter-backtest"})
     app.has_resource_properties("AWS::Lambda::Function", {
         "Handler": "handlers.winter_backtest.handler", "Timeout": 900, "MemorySize": 1769})
+
+
+def test_dashboard_served_by_a_function_url_until_cloudfront_is_switched_on():
+    _, app = synth()
+    app.resource_count_is("AWS::CloudFront::Distribution", 0)
+    app.has_resource_properties("AWS::Lambda::Url", {"AuthType": "NONE"})
+    app.has_resource_properties("AWS::Location::APIKey", {"KeyName": "darkflow-dashboard"})
+    app.has_resource_properties("AWS::S3::Bucket", {"PublicAccessBlockConfiguration": {
+        "BlockPublicAcls": True, "BlockPublicPolicy": True, "IgnorePublicAcls": True, "RestrictPublicBuckets": True}})
+
+    _, cf = synth({"cloudfront": "true"})
+    cf.resource_count_is("AWS::CloudFront::Distribution", 1)
+    cf.resource_count_is("AWS::Lambda::Url", 0)
+
+
+def test_night_plan_writes_expected_savings_after_the_recheck():
+    _, app = synth()
+    machines = app.find_resources("AWS::StepFunctions::StateMachine")
+    night = next(json.dumps(m["Properties"]["DefinitionString"]) for m in machines.values()
+                 if "RecheckFogAndLock" in json.dumps(m["Properties"]["DefinitionString"]))
+    assert "ExpectedSavings" in night and "SavingsSkipped" in night

@@ -193,6 +193,7 @@ def rider_costs(orders_by_hour: list[float], day: dict, roster: list[dict], skus
         } for i, h in enumerate(hours)], roster, r, late_order_rs(r, ro))
         extra = [p["book"] for p in plan]
     backlog = late = cancelled = 0.0
+    hourly = []
     for i, h in enumerate(hours):
         w = day["actual"].get(to_iso(h)) or {}
         band = w.get("fog_band") or "none"
@@ -207,10 +208,12 @@ def rider_costs(orders_by_hour: list[float], day: dict, roster: list[dict], skus
         late += new_late
         cancelled += new_late * r["late_cancel_share"]
         backlog = overflow - new_late * r["late_cancel_share"]
+        hourly.append({"riders": round(riders, 1), "late": round(new_late, 2), "shared": round(share, 2)})
     cash = (cancelled * ro["aov_rs"] * ro["margin_rate"] + (late - cancelled) * r["late_coupon_rs"]
             + sum(extra) * r["incentive_rs_per_hour"])
     return {"late_orders": round(late, 1), "cancelled": round(cancelled, 1), "extra_rider_hours": sum(extra),
-            "cash_rs": round(cash, 2), "goodwill_rs": round(cancelled * ro["lost_order_penalty_rs"], 2)}
+            "cash_rs": round(cash, 2), "goodwill_rs": round(cancelled * ro["lost_order_penalty_rs"], 2),
+            "hourly": hourly}
 
 
 def clear_day_roster(skus: dict, cfg: dict) -> list[dict]:
@@ -253,6 +256,7 @@ def play_day(world: str, st: dict, store: dict, day: dict, order: dict, truck: d
     out["overhead_rs"], out["safety_rs"] = truck["overhead_rs"], truck["safety_rs"]
     penalty = cfg["ordering"]["stockout_penalty"]
     orders_by_hour, sold_today = [], {k: 0 for k in skus}
+    hourly = []  # for the dashboard's replay: what each hour looked like
     delivered = False
     for i, h in enumerate(hours_of(day["date"])):
         if not delivered and h + timedelta(hours=1) > truck["ready"]:
@@ -264,7 +268,7 @@ def play_day(world: str, st: dict, store: dict, day: dict, order: dict, truck: d
                 if keep:
                     st["batches"][sku_id].append(batch(sku_id, keep, truck["procured"] + timedelta(hours=sku["shelf_life_h"]),
                                                        f"T{day['date']}"))
-        units_hour = 0
+        units_hour = short_hour = stale_hour = 0
         for sku_id, sku in skus.items():
             n, u = draws[i][sku_id]
             fresh = sku["category"] in ro["fresh_categories"]
@@ -273,6 +277,7 @@ def play_day(world: str, st: dict, store: dict, day: dict, order: dict, truck: d
                 out["stale_rs"] += gone * (sku["price"] - sku["cost"])
                 out["goodwill_rs"] += gone * penalty
                 out["lost_units"] += gone
+                stale_hour += gone
                 n -= gone
             batches = st["batches"][sku_id]
             md = st["markdowns"].get(sku_id) if darkflow else None
@@ -292,6 +297,7 @@ def play_day(world: str, st: dict, store: dict, day: dict, order: dict, truck: d
             out["stockout_rs"] += short * (sku["price"] - sku["cost"])
             out["goodwill_rs"] += short * penalty
             out["lost_units"] += short
+            short_hour += short
             sold_today[sku_id] += n - short
             units_hour += n - short
             # Anything that expires during this hour is thrown away at cost.
@@ -303,6 +309,8 @@ def play_day(world: str, st: dict, store: dict, day: dict, order: dict, truck: d
             st["batches"][sku_id] = [b for b in batches if b["qty"] > 0]
         orders_h = units_hour / items
         orders_by_hour.append(orders_h)
+        hourly.append({"orders": round(orders_h, 2), "short": round(short_hour / items, 2),
+                       "stale": round(stale_hour / items, 2)})
         if delivered and truck["drop"] > 0:
             out["refunds_rs"] += (orders_h * ro["fresh_dependent_share"] * t["freshness_hit"]["refund_rate"]
                                   * ro["aov_rs"] * t["freshness_hit"]["refund_share_of_basket"])
@@ -314,6 +322,7 @@ def play_day(world: str, st: dict, store: dict, day: dict, order: dict, truck: d
     out["cash_rs"] = round(sum(out[k] for k in CASH_BUCKETS), 2)
     out["orders"] = round(sum(orders_by_hour), 1)
     out["_orders_by_hour"] = orders_by_hour
+    out["_hourly"] = hourly
     return out
 
 
@@ -375,43 +384,65 @@ def simulate_city(stores: list[dict], days: list[dict], skus: dict, cfg: dict, s
                 played[w]["truck"]["ready"] = tk.local_hm(to_iso(truck["ready"]))
             if n < warmup_days:
                 continue
-            by_hour = played["full"].pop("_orders_by_hour")
-            for w in ("none", "shelf"):
-                played[w].pop("_orders_by_hour")
+            by_hour = {w: played[w].pop("_orders_by_hour") for w in WORLDS}
+            shelf_hours = {w: played[w].pop("_hourly") for w in WORLDS}
             roster = clear_day_roster(skus, cfg)
-            riders_base = rider_costs(by_hour, sday, roster, skus, cfg, darkflow=False)
-            riders_dark = rider_costs(by_hour, sday, roster, skus, cfg, darkflow=True)
-            check_base = checkout_cost(played["full"]["orders"], cfg, holds=False)
+            # Riders and checkout only see the orders the shelf could fill in that world: an order that
+            # never left the store can't be delivered late. Each step below changes one thing, so the
+            # four pieces add up exactly to (no Darkflow at all) minus (all of Darkflow):
+            #   none -> shelf -> full, all with today's riders and checkout; then Darkflow riders; then holds.
+            # Serving more orders puts more load on today's riders, so the shelf and truck pieces carry
+            # that small cost themselves.
+            riders_base = {w: rider_costs(by_hour[w], sday, roster, skus, cfg, darkflow=False) for w in WORLDS}
+            riders_dark = rider_costs(by_hour["full"], sday, roster, skus, cfg, darkflow=True)
+            check_base = {w: checkout_cost(played[w]["orders"], cfg, holds=False) for w in WORLDS}
+            check_dark = checkout_cost(played["full"]["orders"], cfg, holds=True)
             items = cfg["order_generator"]["items_mean"]
-            none, shelf, full = played["none"], played["shelf"], played["full"]
+
+            def step(a: str, b: str, field: str) -> float:
+                """What going from world a to world b saves, today's riders and checkout included."""
+                if field == "orders":
+                    lost = lambda w: (played[w]["lost_units"] / items + riders_base[w]["cancelled"]  # noqa: E731
+                                      + check_base[w]["oversold"])
+                    return round(lost(a) - lost(b), 1)
+                key = "cash_rs" if field == "cash" else "goodwill_rs"
+                total = lambda w: (played[w][key] + riders_base[w][key] + check_base[w][key]  # noqa: E731
+                                   + (played[w]["safety_rs"] if field == "goodwill" else 0.0))
+                return round(total(a) - total(b), 2)
+
             savings = {  # cash only: the headline
-                "shelf_planner": round(none["cash_rs"] - shelf["cash_rs"], 2),
-                "night_trucks": round(shelf["cash_rs"] - full["cash_rs"], 2),
-                "rider_dispatch": round(riders_base["cash_rs"] - riders_dark["cash_rs"], 2),
-                "safe_checkout": check_base["cash_rs"],
+                "shelf_planner": step("none", "shelf", "cash"),
+                "night_trucks": step("shelf", "full", "cash"),
+                "rider_dispatch": round(riders_base["full"]["cash_rs"] - riders_dark["cash_rs"], 2),
+                "safe_checkout": round(check_base["full"]["cash_rs"] - check_dark["cash_rs"], 2),
             }
             savings["total"] = round(sum(savings.values()), 2)
             orders_kept = {  # customers who got their order instead of walking away
-                "shelf_planner": round((none["lost_units"] - shelf["lost_units"]) / items, 1),
-                "night_trucks": round((shelf["lost_units"] - full["lost_units"]) / items, 1),
-                "rider_dispatch": round(riders_base["cancelled"] - riders_dark["cancelled"], 1),
-                "safe_checkout": check_base["oversold"],
+                "shelf_planner": step("none", "shelf", "orders"),
+                "night_trucks": step("shelf", "full", "orders"),
+                "rider_dispatch": round(riders_base["full"]["cancelled"] - riders_dark["cancelled"], 1),
+                "safe_checkout": round(check_base["full"]["oversold"] - check_dark["oversold"], 1),
             }
             orders_kept["total"] = round(sum(orders_kept.values()), 1)
             goodwill = {  # penalty value of those customers, plus fog-driving risk avoided: not cash
-                "shelf_planner": round(none["goodwill_rs"] - shelf["goodwill_rs"], 2),
-                "night_trucks": round(shelf["goodwill_rs"] - full["goodwill_rs"]
-                                      + shelf["safety_rs"] - full["safety_rs"], 2),
-                "rider_dispatch": round(riders_base["goodwill_rs"] - riders_dark["goodwill_rs"], 2),
-                "safe_checkout": check_base["goodwill_rs"],
+                "shelf_planner": step("none", "shelf", "goodwill"),
+                "night_trucks": step("shelf", "full", "goodwill"),
+                "rider_dispatch": round(riders_base["full"]["goodwill_rs"] - riders_dark["goodwill_rs"], 2),
+                "safe_checkout": round(check_base["full"]["goodwill_rs"] - check_dark["goodwill_rs"], 2),
             }
             goodwill["total"] = round(sum(goodwill.values()), 2)
             results.append({
                 "date": day["date"], "store_id": sid,
                 "dense_fog_hours": sum(1 for h in hours_of(day["date"])
                                        if (sday["actual"].get(to_iso(h)) or {}).get("fog_band") in ("dense", "very_dense")),
-                "worlds": played, "riders": {"baseline": riders_base, "darkflow": riders_dark},
-                "checkout": {"baseline": check_base, "darkflow": checkout_cost(full["orders"], cfg, holds=True)},
+                "worlds": played,
+                # "baseline" is the real without-Darkflow day: today's riders on the orders that world filled.
+                "riders": {"baseline": riders_base["none"], "darkflow": riders_dark,
+                           "baseline_on_darkflow_orders": riders_base["full"]},
+                "checkout": {"baseline": check_base["none"], "darkflow": check_dark},
                 "savings": savings, "orders_kept": orders_kept, "goodwill": goodwill,
+                "hourly": {"shelf": shelf_hours,
+                           "fog": [(sday["actual"].get(to_iso(h)) or {}).get("fog_band") or "none"
+                                   for h in hours_of(day["date"])]},
             })
     return results
