@@ -8,12 +8,16 @@ from core.forecast import period_quantile
 from core.timeutil import from_iso
 
 
-def critical_ratio(sku: dict, stockout_penalty: float) -> float:
+def critical_ratio(sku: dict, stockout_penalty: float, at_risk_hours: float | None = None) -> float:
     """Newsvendor rule: stock up to the demand quantile Cu / (Cu + Co).
     Cu (cost of one unit short) = lost margin + penalty for the unhappy customer.
-    Co (cost of one unit too many) = unit cost, since unsold perishables are written off."""
+    Co (cost of one unit too many) = what a leftover unit risks. Short-life stock that misses this
+    cycle is thrown away (full cost); longer-life stock mostly sells in the next cycle, so only the
+    share of its life this cycle uses up is at risk. at_risk_hours = coverage + sellable buffer;
+    None treats every leftover as waste (the strict single-period rule)."""
     cu = sku["price"] - sku["cost"] + stockout_penalty
-    co = sku["cost"]
+    risk = 1.0 if at_risk_hours is None else min(1.0, at_risk_hours / sku["shelf_life_h"])
+    co = sku["cost"] * risk
     return cu / (cu + co)
 
 
@@ -31,8 +35,9 @@ def projected_sellable(batches: list[dict], arrival: datetime, demand_before_arr
     return max(0.0, good - eaten_from_good)
 
 
-def order_quantity(sku: dict, coverage_mean: float, sellable: float, stockout_penalty: float) -> dict:
-    cr = critical_ratio(sku, stockout_penalty)
+def order_quantity(sku: dict, coverage_mean: float, sellable: float, stockout_penalty: float,
+                   at_risk_hours: float | None = None) -> dict:
+    cr = critical_ratio(sku, stockout_penalty, at_risk_hours)
     z = NormalDist().inv_cdf(cr)
     target = period_quantile(coverage_mean, z)
     qty = max(0, math.ceil(target - sellable))

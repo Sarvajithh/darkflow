@@ -30,7 +30,8 @@ def handler(event, context):
             before = total_p50(forecast(sku, now, hours_before, weather, cfg))
             during = total_p50(forecast(sku, arrival, coverage, weather, cfg))
             sellable = projected_sellable(batches, arrival, before, o["sellable_buffer_hours"])
-            line = order_quantity(sku, during, sellable, o["stockout_penalty"])
+            line = order_quantity(sku, during, sellable, o["stockout_penalty"],
+                                  o["coverage_hours"] + o["sellable_buffer_hours"])
             if line["qty"] > 0:
                 lines[sku["sku_id"]] = line
 

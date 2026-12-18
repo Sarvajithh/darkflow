@@ -67,19 +67,21 @@ def initial_inventory(stores: list[dict], skus: list[dict], profile: list[float]
     return batches, stock
 
 
-SHIFTS = [(6, 15), (6, 15), (6, 15), (10, 19), (10, 19), (15, 24), (15, 24), (15, 24)]
+def clear_day_orders(skus: list[dict], cfg: dict) -> list[float]:
+    """A typical clear day's orders per local hour, from base demand and the hourly profile."""
+    items = cfg["order_generator"]["items_mean"]
+    return [sum(s["base_units_per_hour"] for s in skus) * p / items for p in cfg["hourly_profile"]]
 
 
-def initial_riders(stores: list[dict], per_store: int, seed: int = 42) -> list[dict]:
-    """Riders parked within ~2.5 km of their store. Shift pattern (local hours) deliberately
-    leaves 00:00-06:00 uncovered: that pre-dawn fog window is where the supply plan shows gaps."""
+def initial_riders(stores: list[dict], shifts: list[tuple[int, int]], seed: int = 42) -> list[dict]:
+    """Riders parked within ~2.5 km of their store, one per shift (local hours). Build the shifts
+    with rider_supply.clear_day_shifts: staffed for a clear day, so fog is what opens a gap."""
     rng = random.Random(seed + 1)
     riders = []
     for store in (s for s in stores if s["kind"] == "store"):
         short = store["store_id"].replace("DS-", "")
-        for n in range(per_store):
+        for n, (start, end) in enumerate(shifts):
             lat, lon = point_near(rng, store["lat"], store["lon"], 2.5)
-            start, end = SHIFTS[n % len(SHIFTS)]
             riders.append({
                 "rider_id": f"R-{short}-{n + 1:02d}",
                 "store_id": store["store_id"],

@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from core.forecast import hourly_mean
-from core.rider_supply import plan_hours
+from core.rider_supply import late_order_rs, plan_hours
 from core.timeutil import IST, local_date, next_local_time, to_iso
 from handlers.common import load_config, load_skus, load_stores, scan_all, table, to_dynamo, weather_by_hour
 
@@ -31,7 +31,8 @@ def handler(event, context):
             units = sum(hourly_mean(sku, h, w, cfg) for sku in skus.values())
             hours.append({"hour": to_iso(h), "local_hour": h.astimezone(IST).hour,
                           "orders": units / items_mean, "fog_band": w.get("fog_band"), "temp_c": w.get("temp_c")})
-        rows = plan_hours(hours, [x for x in riders if x["store_id"] == sid], r)
+        rows = plan_hours(hours, [x for x in riders if x["store_id"] == sid], r,
+                          late_order_rs(r, cfg["trucks"]["rush_orders"]))
         incentive = [row["local_hour"] for row in rows if row["incentive"]]
         table("shiftplans").put_item(Item=to_dynamo({
             "store_id": sid,
@@ -39,6 +40,7 @@ def handler(event, context):
             "hours": rows,
             "total_gap": round(sum(max(0.0, row["gap"]) for row in rows), 1),
             "incentive_hours": incentive,
+            "extra_riders_booked": sum(row["book"] for row in rows),
             "created_at": to_iso(now),
         }))
         summary[sid] = {"incentive_hours": incentive}

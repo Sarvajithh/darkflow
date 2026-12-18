@@ -16,7 +16,8 @@ from core.dispatch import choose_rider, fog_factor, promise_minutes, ranked_cand
 from core.geo import haversine_km
 from core.ledger import ledger_event
 from core.packing import items_ahead, pack_minutes
-from core.timeutil import from_iso, to_iso
+from core.rider_supply import on_shift
+from core.timeutil import IST, from_iso, to_iso
 from handlers.common import (current_weather, get_item, load_config, load_stores, scan_all, set_fields,
                              store_orders_since, write_ledger)
 from handlers.inventory_ops import pick
@@ -52,8 +53,11 @@ def plan(order_id: str, now: datetime) -> dict:
              if o["status"] in UNPACKED and (not o.get("pack_ready_at") or from_iso(o["pack_ready_at"]) > now)]
     pack = pack_minutes(order["items"], len(order["zones"]), items_ahead(order, queue), r)
 
-    riders = available_riders(store["store_id"])
     store_pt, drop_pt = (store["lat"], store["lon"]), (order["drop_lat"], order["drop_lon"])
+    riders = available_riders(store["store_id"], now)
+    # Only the nearest few go into the travel-time matrix: it's priced per cell, and a rider
+    # 3 km away by straight line won't beat one 300 m away by road.
+    riders = sorted(riders, key=lambda x: haversine_km(x["lat"], x["lon"], *store_pt))[:r["dispatch_candidates"]]
     m, source = minutes_matrix([(x["lat"], x["lon"]) for x in riders] + [store_pt],
                                [store_pt, drop_pt], fog, r["fallback_speed_kmh"])
     etas = {x["rider_id"]: m[i][0] for i, x in enumerate(riders)}
@@ -98,7 +102,7 @@ def call(order_id: str, now: datetime) -> dict:
 
     rider_id, acquired_now = order.get("rider_id"), False
     if not rider_id:  # nobody was free at plan time: grab the nearest free rider now
-        for x in sorted(available_riders(store["store_id"]),
+        for x in sorted(available_riders(store["store_id"], now),
                         key=lambda x: haversine_km(x["lat"], x["lon"], *store_pt)):
             if reserve(x["rider_id"], order_id):
                 rider_id, acquired_now = x["rider_id"], True
@@ -245,9 +249,12 @@ def store_of(order: dict) -> dict:
     return next(s for s in load_stores() if s["store_id"] == order["store_id"])
 
 
-def available_riders(store_id: str) -> list[dict]:
-    """Fresh scan, not cached: rider status changes every minute. Fine at 40 riders."""
-    return [x for x in scan_all("riders") if x["store_id"] == store_id and x["status"] == "available"]
+def available_riders(store_id: str, now: datetime) -> list[dict]:
+    """Free riders on shift right now. Fresh scan, not cached: rider status changes every minute.
+    A scan is fine at a few hundred riders; a real fleet would query a store-and-status index."""
+    hour = now.astimezone(IST).hour
+    return [x for x in scan_all("riders")
+            if x["store_id"] == store_id and x["status"] == "available" and on_shift(x, hour)]
 
 
 def reserve(rider_id: str, order_id: str) -> bool:

@@ -17,11 +17,43 @@ def on_shift(rider: dict, local_hour: int) -> bool:
     return rider["shift_start"] <= local_hour < rider["shift_end"]
 
 
-def plan_hours(hours: list[dict], riders: list[dict], r: dict) -> list[dict]:
+def late_order_rs(r: dict, ro: dict) -> float:
+    """Expected cost of one order that runs late: some customers cancel (lost margin + penalty),
+    the rest get an apology coupon."""
+    lost = ro["aov_rs"] * ro["margin_rate"] + ro["lost_order_penalty_rs"]
+    return r["late_cancel_share"] * lost + (1 - r["late_cancel_share"]) * r["late_coupon_rs"]
+
+
+def book_riders(gap: float, orders_per_rider: float, late_rs: float, r: dict) -> int:
+    """Extra riders to book a day ahead for one hour: only whole riders the gap really needs, and
+    only if the late orders one rider prevents are worth more than the fog incentive."""
+    if orders_per_rider * late_rs < r["incentive_rs_per_hour"]:
+        return 0
+    return max(0, math.floor(gap))
+
+
+def clear_day_shifts(orders_by_hour: list[float], r: dict) -> list[tuple[int, int]]:
+    """Staff a store for a normal clear day: each hour gets enough riders, after the usual
+    no-shows, for its typical orders. Fixed-length shifts start when the need rises, so the
+    roster looks like a real one (staggered shifts), not one rider per hour."""
+    trips = 60 / r["trip_minutes_base"]
+    need = [math.ceil(o / trips / login_factor(h, "none", None, r)) for h, o in enumerate(orders_by_hour)]
+    covered, shifts = [0] * 24, []
+    for h in range(24):
+        while covered[h] < need[h]:
+            end = min(24, h + r["shift_hours"])
+            shifts.append((h, end))
+            for k in range(h, end):
+                covered[k] += 1
+    return shifts
+
+
+def plan_hours(hours: list[dict], riders: list[dict], r: dict, late_rs: float) -> list[dict]:
     """hours: [{"hour", "local_hour", "orders", "fog_band", "temp_c"}] for one store.
 
     Required riders = orders / trips one rider can do per hour. Fog makes each trip longer, so the
-    same orders need more riders exactly when fewer riders log in.
+    same orders need more riders exactly when fewer riders log in. `book` is how many extra riders
+    are worth an incentive for that hour (see book_riders).
     """
     out = []
     for h in hours:
@@ -31,6 +63,9 @@ def plan_hours(hours: list[dict], riders: list[dict], r: dict) -> list[dict]:
         scheduled = sum(1 for rd in riders if on_shift(rd, h["local_hour"]))
         expected = scheduled * login_factor(h["local_hour"], h.get("fog_band"), h.get("temp_c"), r)
         gap = round(required - expected, 1)
+        # `required` is rounded up for display; pay incentives on the unrounded need, or every
+        # hour shows a phantom part-rider gap.
+        book = book_riders(h["orders"] / trips_per_rider - expected, trips_per_rider, late_rs, r)
         out.append({
             "hour": h["hour"],
             "local_hour": h["local_hour"],
@@ -41,6 +76,7 @@ def plan_hours(hours: list[dict], riders: list[dict], r: dict) -> list[dict]:
             "expected": round(expected, 1),
             "gap": gap,
             "fog_band": h.get("fog_band") or "unknown",
-            "incentive": gap > 0,  # offer a bonus for this slot a day ahead, not surge pricing on the spot
+            "book": book,
+            "incentive": book > 0,  # a bonus for this slot offered a day ahead, not surge pricing on the spot
         })
     return out

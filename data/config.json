@@ -90,6 +90,15 @@
     "reject_cap": 0.4,
     "min_shelf_share_at_inward": 0.5,
     "very_dense_penalty_rs_per_hour": 600,
+    "freshness_hit": {
+      "_why": "Stock that reaches the dock older than the safe window sells worse ALL DAY (tired-looking produce, more refunds) and more of it expires unsold. Assumptions, stated in the writeup.",
+      "drop_after_1h": 0.12,
+      "sales_drop_cap": 0.18,
+      "hours_to_cap": 4,
+      "refund_rate": 0.06,
+      "refund_share_of_basket": 0.3,
+      "day_hours": 17
+    },
     "road_rush": {"hours": [8, 9, 10], "factor": 1.4}
   },
 
@@ -111,7 +120,11 @@
   },
 
   "riders": {
-    "per_store": 8,
+    "shift_hours": 8,
+    "dispatch_candidates": 10,
+    "incentive_rs_per_hour": 60,
+    "late_cancel_share": 0.25,
+    "late_coupon_rs": 30,
     "pickers_per_store": 3,
     "sec_per_item": 20,
     "sec_order_overhead": 45,
@@ -131,12 +144,27 @@
     "login": {
       "_why": "Share of scheduled riders who actually log in. Fog, cold and pre-dawn hours lower it.",
       "base": 0.92,
-      "fog": {"moderate": 0.9, "dense": 0.75, "very_dense": 0.6},
+      "fog": {"moderate": 0.9, "dense": 0.7, "very_dense": 0.5},
       "cold_wave_c": 5.0,
       "cold_wave_factor": 0.85,
       "early_hours": [4, 5, 6, 7],
       "early_factor": 0.85
     }
+  },
+
+  "twin_day": {
+    "_why": "The same store-day played with and without Darkflow. Numbers marked baseline describe a store with no software; the rest describe the world both stores live in.",
+    "baseline_history_days": 7,
+    "baseline_safety_share": 0.10,
+    "baseline_newest_pick_share": 0.6,
+    "markdown_lift_per_10pct": 0.2,
+    "scan_local_hours": [8, 14, 20],
+    "batch_share_peak": 0.35,
+    "batch_share_full_at_orders": 45,
+    "phantom_order_share": 0.02,
+    "oversell_penalty_rs": 100,
+    "refund_processing_rs": 10,
+    "truck_simulations": 40
   },
 
   "offers": {

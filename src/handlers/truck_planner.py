@@ -92,6 +92,7 @@ def handler(event, context):
                              lost_sales_avoided_rs=round(baseline["lost_sales_rs"] - choice["lost_sales_rs"], 2),
                              rejection_avoided_rs=round(baseline["rejection_rs"] - choice["rejection_rs"], 2),
                              safety_avoided_rs=round(baseline["safety_rs"] - choice["safety_rs"], 2),
+                             freshness_avoided_rs=round(baseline["quality_rs"] - choice["quality_rs"], 2),
                              overhead_rs=choice["overhead_rs"], saved_p10_rs=round(lo, 2),
                              saved_p90_rs=round(hi, 2), reason=why, plan_date=plan_date)
             # A fixed id makes a re-run overwrite this truck's saving instead of counting it twice.
@@ -121,37 +122,24 @@ def cost_options(store, hub, truck, plan_date, cfg, skus, now):
     # Without a fetched route (scripts.routes) we only know the fog at both ends of the road.
     points = store.get("route_points") or [hub["store_id"], sid]
 
-    window_start = local_at(plan_date, "02:00")
-    weather = {p: weather_by_hour(p, window_start, local_at(plan_date, "13:00")) for p in points}
-    procured = local_at(plan_date, t["procured_local"])
-    rush = local_at(plan_date, t["rush_start_local"])
-    receiving_open = local_at(plan_date, store.get("receiving_open", "04:00"))
-    ro, hours = t["rush_orders"], t["lost_sales_hours"]
-    fresh, orders_per_hour = rush_exposure(sid, truck.get("lines", {}), skus, cfg, now, rush)
-    shortfall = tk.fresh_shortfall(fresh, hours)
+    weather = {p: weather_by_hour(p, local_at(plan_date, "02:00"), local_at(plan_date, "13:00")) for p in points}
+    lines = truck.get("lines", {})
+    fresh, day_orders = rush_exposure(sid, lines, skus, cfg, now, local_at(plan_date, t["rush_start_local"]))
     # Same seed for a store and date, so a re-run (or the 03:00 re-check) replays the same mornings.
-    mornings = tk.simulate_mornings(orders_per_hour, ro, seed=zlib.crc32(f"{sid}{plan_date}".encode()))
-
-    costs = []
-    for opt in t["options"]:
-        depart = local_at(plan_date, opt["depart_local"])
-        d = tk.drive(base_min, points, depart, weather, cfg["fog_travel_slowdown"], t["road_rush"])
-        # A truck that arrives before the store opens for receiving waits at the gate.
-        ready = max(d["arrive"], receiving_open) + timedelta(minutes=t["unload_minutes"])
-        late_hours = max(0.0, (ready - rush).total_seconds() / 3600)
-        lost = tk.lost_order_costs(mornings, late_hours, shortfall, ro)
-        rej = tk.rejection(d["minutes"], d["arrive"], procured, truck.get("lines", {}), skus, t)
-        costs.append(tk.option_cost(opt["name"], depart, d, lost, rej, t))
-    return tk.best_per_option(costs), base_min, points
+    options = tk.plan_options(base_min, points, weather, plan_date, lines, skus, fresh, day_orders, cfg,
+                              seed=zlib.crc32(f"{sid}{plan_date}".encode()),
+                              receiving_open=store.get("receiving_open", "04:00"))
+    return options, base_min, points
 
 
 def rush_exposure(sid, lines, skus, cfg, now, rush):
-    """What the morning rush looks like if no truck came:
+    """What the day looks like if no truck came:
     - per fresh SKU on the truck: units still FRESH ENOUGH at rush start (at least fresh_min_share
       of their shelf life left; older stock eats demand first, FEFO), and hourly demand after;
-    - expected customer orders per rush hour, across all products."""
+    - expected customer orders per hour from rush start to the end of the day, across all products."""
     t, ro = cfg["trucks"], cfg["trucks"]["rush_orders"]
-    weather = weather_by_hour(sid, floor_local_hour(now), rush + timedelta(hours=t["lost_sales_hours"]))
+    day_hours = t["freshness_hit"]["day_hours"]
+    weather = weather_by_hour(sid, floor_local_hour(now), rush + timedelta(hours=day_hours))
     hours_before = max(0, int((rush - floor_local_hour(now)).total_seconds() // 3600))
     fresh = {}
     for sku_id in lines:
@@ -164,9 +152,9 @@ def rush_exposure(sid, lines, skus, cfg, now, rush):
             "leftover": projected_sellable(batches, rush, before, ro["fresh_min_share"] * sku["shelf_life_h"]),
             "hourly": [h["p50"] for h in forecast(sku, rush, t["lost_sales_hours"], weather, cfg)],
         }
-    units = [0.0] * t["lost_sales_hours"]
+    units = [0.0] * day_hours
     for sku in skus.values():
-        for i, h in enumerate(forecast(sku, rush, t["lost_sales_hours"], weather, cfg)):
+        for i, h in enumerate(forecast(sku, rush, day_hours, weather, cfg)):
             units[i] += h["p50"]
     items_per_order = cfg["order_generator"]["items_mean"]
     return fresh, [u / items_per_order for u in units]

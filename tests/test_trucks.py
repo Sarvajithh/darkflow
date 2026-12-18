@@ -104,3 +104,48 @@ def test_best_per_option_keeps_cheapest_wait_time():
     costs = [{"option": "wait", "total_rs": 900}, {"option": "wait", "total_rs": 400},
              {"option": "regular", "total_rs": 700}]
     assert tk.best_per_option(costs)["wait"]["total_rs"] == 400
+
+
+FH = CONFIG["trucks"]["freshness_hit"]
+RO = CONFIG["trucks"]["rush_orders"]
+
+
+def test_stale_stock_counts_road_time_plus_waiting_past_regular_pickup():
+    t = CONFIG["trucks"]
+    regular = local_at("2026-12-20", "04:30")
+    assert tk.hours_over_safe(90, regular, regular, t) == 0                   # normal clear morning
+    assert tk.hours_over_safe(90, regular - timedelta(hours=1), regular, t) == 0  # early: no waiting
+    assert tk.hours_over_safe(180, regular, regular, t) == 0.5                # crawled through fog
+    assert tk.hours_over_safe(90, regular + timedelta(hours=4), regular, t) == 3.0  # waited 4 h
+
+
+def test_sales_drop_ramps_from_zero_with_no_cliff():
+    assert tk.sales_drop(0, FH) == 0
+    assert tk.sales_drop(1 / 60, FH) < 0.01                   # one minute over costs almost nothing
+    assert tk.sales_drop(1, FH) == FH["drop_after_1h"]
+    assert tk.sales_drop(FH["hours_to_cap"], FH) == FH["sales_drop_cap"]
+    assert tk.sales_drop(100, FH) == FH["sales_drop_cap"]
+
+
+def test_orders_after_counts_only_the_rest_of_the_day():
+    day = [10.0] * 5
+    assert tk.orders_after(day, 0) == 50
+    assert tk.orders_after(day, 2.5) == 25
+    assert tk.orders_after(day, 9) == 0
+
+
+def test_day_quality_is_zero_when_fresh_and_grows_when_stale():
+    lines = {"MILK-TONED-500": {"qty": 100}, "BUTTER-100": {"qty": 10}}
+    fresh = tk.day_quality(0, 400, lines, SKUS, 1.0, [], RO, FH)
+    assert fresh["total_rs"] == 0
+    stale = tk.day_quality(2, 400, lines, SKUS, 1.0, [], RO, FH)
+    staler = tk.day_quality(4, 400, lines, SKUS, 1.0, [], RO, FH)
+    assert 0 < stale["total_rs"] < staler["total_rs"]
+    assert stale["refunds_rs"] > 0 and stale["spoilage_rs"] > 0
+
+
+def test_refused_lines_are_not_charged_spoilage_twice():
+    lines = {"MILK-TONED-500": {"qty": 100}}
+    kept = tk.day_quality(2, 0, lines, SKUS, 1.0, [], RO, FH)
+    refused = tk.day_quality(2, 0, lines, SKUS, 1.0, ["MILK-TONED-500"], RO, FH)
+    assert kept["spoilage_rs"] > 0 and refused["spoilage_rs"] == 0
