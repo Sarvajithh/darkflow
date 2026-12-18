@@ -159,6 +159,14 @@ class AppStack(Stack):
                 night, input=scheduler.ScheduleTargetInput.from_object({"demo": False})),
         )
 
+        # ---------------------------------------------------------------- What it saved
+        savings_fn = self.python_fn("DaySavings", "handlers.day_savings.handler",
+                                    timeout=Duration.minutes(5), memory=1024,
+                                    extra_env={"RESULTS_BUCKET": data.results.bucket_name})
+        for t in (data.stores, data.skus, data.config, data.weather, data.trucks):
+            t.grant_read_data(savings_fn)
+        data.results.grant_read_write(savings_fn)
+
         # ---------------------------------------------------------------- Safe checkout
         checkout_fn = self.python_fn("CheckoutApi", "handlers.checkout.handler", memory=512)
         release_fn = self.python_fn("HoldRelease", "handlers.reservation_release.handler")

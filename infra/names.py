@@ -20,3 +20,8 @@ TABLES = {
     "shiftplans": f"{PREFIX}-shiftplans",
     "checkouts": f"{PREFIX}-checkouts",
 }
+
+
+def results_bucket(account: str) -> str:
+    """Bucket names are global across all AWS accounts, so the account id makes ours unique."""
+    return f"{PREFIX}-results-{account}"

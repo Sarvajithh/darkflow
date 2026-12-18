@@ -36,7 +36,7 @@ def test_weather_lambda_and_hourly_schedule():
 
 def test_act2_functions_bus_and_rule():
     _, app = synth()
-    app.resource_count_is("AWS::Lambda::Function", 12)
+    app.resource_count_is("AWS::Lambda::Function", 13)
     app.has_resource_properties("AWS::Events::EventBus", {"Name": "darkflow-bus"})
     app.has_resource_properties("AWS::Events::Rule", {
         "EventPattern": {"source": ["darkflow.shelf"], "detail-type": ["batch.at_risk"]},
@@ -68,3 +68,15 @@ def test_safe_checkout_api_queue_and_table():
     app.resource_count_is("AWS::ApiGatewayV2::Route", 5)
     app.has_resource_properties("AWS::SQS::Queue", {"QueueName": "darkflow-hold-release"})
     app.has_resource_properties("AWS::Lambda::EventSourceMapping", {"FunctionResponseTypes": ["ReportBatchItemFailures"]})
+
+
+def test_day_savings_lambda_and_private_results_bucket():
+    data, app = synth()
+    data.has_resource_properties("AWS::S3::Bucket", {
+        "BucketName": "darkflow-results-111111111111",
+        "PublicAccessBlockConfiguration": {"BlockPublicAcls": True, "BlockPublicPolicy": True,
+                                           "IgnorePublicAcls": True, "RestrictPublicBuckets": True},
+    })
+    app.has_resource_properties("AWS::Lambda::Function", {
+        "Handler": "handlers.day_savings.handler", "MemorySize": 1024, "Timeout": 300,
+    })

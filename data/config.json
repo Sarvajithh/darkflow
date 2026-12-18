@@ -161,7 +161,7 @@
     "scan_local_hours": [8, 14, 20],
     "batch_share_peak": 0.35,
     "batch_share_full_at_orders": 45,
-    "phantom_order_share": 0.02,
+    "phantom_order_share": 0.01,
     "oversell_penalty_rs": 100,
     "refund_processing_rs": 10,
     "truck_simulations": 40

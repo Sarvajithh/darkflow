@@ -17,3 +17,6 @@ credentials*
 .vscode/
 .idea/
 .DS_Store
+
+# local records of full-day check runs
+runs/

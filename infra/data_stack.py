@@ -1,8 +1,9 @@
 from aws_cdk import RemovalPolicy, Stack
 from aws_cdk import aws_dynamodb as dynamodb
+from aws_cdk import aws_s3 as s3
 from constructs import Construct
 
-from infra.names import TABLES
+from infra.names import TABLES, results_bucket
 
 
 class DataStack(Stack):
@@ -47,3 +48,14 @@ class DataStack(Stack):
         self.shiftplans = table("shiftplans", "store_id", "plan_date")  # rider gap per hour, per day
         # One item per checkout attempt, keyed by the app's idempotency key: a retry finds it.
         self.checkouts = table("checkouts", "checkout_id")
+
+        # Savings results (live day, winter backtest) as JSON files; the dashboard reads them.
+        self.results = s3.Bucket(
+            self, "Results",
+            bucket_name=results_bucket(self.account),
+            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            encryption=s3.BucketEncryption.S3_MANAGED,
+            enforce_ssl=True,
+            removal_policy=RemovalPolicy.DESTROY,
+            auto_delete_objects=True,  # results are re-creatable; let `cdk destroy` empty the bucket
+        )
