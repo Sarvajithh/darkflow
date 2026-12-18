@@ -127,6 +127,16 @@ def test_summary_counts_cash_calls_and_skips_low_data():
     assert bt.store_totals(chunks)[0]["cash_saved"] == 700.0
 
 
+def test_stale_mornings_count_early_trucks_that_were_still_stale():
+    recs = [rec("S1", "d1", 0, truck="early", regular_drop=0.16, truck_drop=0.04),  # early, less stale
+            rec("S2", "d1", 0, regular_drop=0.10, truck_drop=0.10),                 # missed
+            rec("S3", "d1", 0)]                                                     # clear
+    t = bt.truck_calls(recs)
+    assert t["stale_mornings_without_darkflow"] == 2 and t["stale_mornings_with_darkflow"] == 2
+    assert t["stale_mornings_missed"] == 1
+    assert t["fresh_sales_hit_without"] == 0.13 and t["fresh_sales_hit_with"] == 0.07
+
+
 def test_replay_numbers_add_up_to_the_simulated_day():
     from test_day import STORE, week
     store = {**STORE, "city": "Delhi NCR"}

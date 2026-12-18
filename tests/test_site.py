@@ -1,10 +1,10 @@
 from handlers.site import handler, site_file
 
 
-def test_paths_map_to_files_and_data_is_never_cached():
+def test_paths_map_to_files_and_data_is_cached_briefly():
     assert site_file("/") == ("index.html", "text/html; charset=utf-8", "public, max-age=300")
-    assert site_file("/data/winter-map.json")[2] == "no-store"
-    assert site_file("/config.json")[2] == "no-store"
+    assert site_file("/data/winter-map.json")[2] == "public, max-age=60"
+    assert site_file("/config.json")[2] == "public, max-age=60"
     assert site_file("/app.js")[1].startswith("text/javascript")
 
 

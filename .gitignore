@@ -23,3 +23,6 @@ runs/
 
 # Local dashboard preview data (the real files live in the site bucket)
 dashboard/data/
+
+# Local editor/agent settings (e.g. the dashboard preview launcher)
+.claude/

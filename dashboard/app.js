@@ -3,10 +3,10 @@
 
 import { Twin, plan, fmt } from "./city3d.js";
 
-const get = p => fetch(p, { cache: "no-store" }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+const get = p => fetch(p).then(r => (r.ok ? r.json() : null)).catch(() => null);
 const $ = id => document.getElementById(id);
 const inr = x => "₹" + Math.round(x).toLocaleString("en-IN");
-const lakh = x => `₹${(x / 1e5).toFixed(1)} lakh`;
+const lakh = x => (Math.abs(x) >= 1e7 ? `₹${(x / 1e7).toFixed(2)} crore` : `₹${(x / 1e5).toFixed(1)} lakh`);
 const lakhOrders = x => (x >= 1e5 ? `${(x / 1e5).toFixed(2)} lakh` : Math.round(x).toLocaleString("en-IN"));
 const PIECES = [
   ["shelf_planner", "Shelf planner", "var(--aqua)", "orders kept from empty shelves"],
@@ -190,7 +190,7 @@ async function loadPick(p, button) {
 
 function picksBar() {
   if (!picks?.length) { $("picks").innerHTML = '<p class="fine">No featured days published yet.</p>'; return; }
-  $("picks").innerHTML = picks.map((p, i) => `<button data-i="${i}"><span class="l">${p.label}</span><span class="d">${p.city} · ${p.date}</span></button>`).join("");
+  $("picks").innerHTML = picks.map((p, i) => `<button data-i="${i}"><span class="l">${p.label}</span><span class="d">${p.city} · store ${p.store_id} · ${p.date}</span></button>`).join("");
   document.querySelectorAll("#picks button").forEach(b => b.onclick = () => loadPick(picks[+b.dataset.i], b));
   loadPick(picks[0], document.querySelector("#picks button"));
 }
@@ -256,9 +256,7 @@ function wrong() {
     `<p>Each cost ${inr(overhead)} of night-shift overhead: ${lakh(t.early_not_needed * overhead)} in all. That is the insurance price. The ${t.early_needed} early trucks that were needed saved far more, ` +
     `so the night truck planner still ends the winter ${lakh(v.cash_saved.night_trucks)} ahead after paying for every false alarm.</p>` +
     `<div class="bars">${bar("needed", t.early_needed, t.early_runs, "var(--orange)")}${bar("fog never came", t.early_not_needed, t.early_runs, "var(--yellow)")}</div></div>` +
-    `<div class="big"><div class="v">${t.stale_mornings_missed} <small>from ${t.stale_mornings_without_darkflow}</small></div><div class="k">store mornings with stale stock</div>` +
-    `<p>Darkflow cuts them by ${pct(t.stale_mornings_without_darkflow - t.stale_mornings_missed, t.stale_mornings_without_darkflow)} but can't end them. The reasons are below.</p>` +
-    `<div class="bars">${bar("without Darkflow", t.stale_mornings_without_darkflow, t.stale_mornings_without_darkflow, "var(--red)")}${bar("with Darkflow", t.stale_mornings_missed, t.stale_mornings_without_darkflow, "var(--orange)")}</div></div>`;
+    staleCard(t);
 
   const r = summary.stale_reasons;
   if (r) {
@@ -267,7 +265,7 @@ function wrong() {
     $("reasons").innerHTML =
       card(r.fog_not_called, "Fog with no warning", "Nothing pointed to fog at 22:00, when the night shift had to be booked. Some of these showed by 03:00, too late to add a truck. No rule that reads one airport report would catch these.") +
       card(r.called_but_no_early_slot, "Called, but no early slot", "The hub has two night-shift dock slots. On the worst nights more stores needed one than there were slots, so the planner gave them to the stores that would lose most.") +
-      card(r.early_truck_still_stale, "Early truck, still stale", "Fog so thick that even the 03:30 truck crawled in late. Only an earlier or overnight delivery would fix these, at a much higher cost.");
+      card(r.early_truck_still_stale, "Early truck, still stale", "The early truck went, but fog this thick still kept it out of the cold chain too long. It lost less than the regular truck would have; only an overnight delivery would fix these, at a much higher cost.");
   }
   sweepChart();
   cityTable();
@@ -280,6 +278,18 @@ function wrong() {
     "The phantom-stock rate is a guess: we found no public figure for Indian dark stores. The harsher assumptions above set it to zero.",
     "Each piece is priced in a fixed order: shelf planner, then trucks, then riders, then checkout. A different order would split the same total a little differently.",
   ].map(x => `<li>${x}</li>`).join("");
+}
+
+function staleCard(t) {
+  const html = t.fresh_sales_hit_with === undefined
+    ? `<div class="big"><div class="k">Stale mornings</div><p>Published with the next backtest summary.</p></div>`
+    : `<div class="big"><div class="v">${(t.fresh_sales_hit_with * 100).toFixed(1)}% <small>instead of ${(t.fresh_sales_hit_without * 100).toFixed(1)}%</small></div>` +
+      `<div class="k">fresh sales lost on a would-be stale morning</div>` +
+      `<p>The regular truck would have arrived stale on ${t.stale_mornings_without_darkflow} store-mornings. With Darkflow ${t.stale_mornings_with_darkflow} of them still lost some fresh sales: ` +
+      `in thick fog even the 03:30 truck spends too long out of the cold chain. So Darkflow mostly shrinks the hit rather than removing it. The reasons are below.</p>` +
+      `<div class="bars">${bar("without Darkflow", t.fresh_sales_hit_without, t.fresh_sales_hit_without, "var(--red)", `${(t.fresh_sales_hit_without * 100).toFixed(1)}%`)}` +
+      `${bar("with Darkflow", t.fresh_sales_hit_with, t.fresh_sales_hit_without, "var(--orange)", `${(t.fresh_sales_hit_with * 100).toFixed(1)}%`)}</div></div>`;
+  return html;
 }
 
 const RULE_NAMES = { rule_off: "Off: fog already seen only", rule_strict: "Strict", base: "Ours", rule_loose: "Loose" };
@@ -306,11 +316,11 @@ function sweepChart() {
     `<text x="${pad.l - 8}" y="${Y(yhi) + 4}" text-anchor="end" font-size="11" fill="#8b93a5" font-family="JetBrains Mono">${lakh(yhi)}</text>` +
     `<text x="${pad.l - 8}" y="${Y(ylo) + 4}" text-anchor="end" font-size="11" fill="#8b93a5" font-family="JetBrains Mono">${lakh(ylo)}</text>` +
     `<path d="${path}" fill="none" stroke="#c9cfdb" stroke-width="2" stroke-dasharray="4 4"/>${pts}</svg>` +
-    `<div class="table-wrap"><table class="grid"><tr><th>Rule</th><th>Fog nights missed</th><th>False-alarm trucks</th><th>Stale mornings</th><th>Total saved</th></tr>` +
+    `<div class="table-wrap"><table class="grid"><tr><th>Rule</th><th>Fog nights missed</th><th>False-alarm trucks</th><th>Night truck planner</th><th>Total saved</th></tr>` +
     sw.map(p => `<tr class="${p.variant === "base" ? "ours" : ""}"><td>${RULE_NAMES[p.variant] || p.variant}` +
       `${p.dew_spread_c > -50 ? `<br><span class="fine">within ${p.dew_spread_c} °C, wind ≤ ${p.calm_wind_ms} m/s</span>` : ""}</td>` +
       `<td class="num">${p.night_calls.fog_missed}</td><td class="num">${p.trucks.early_not_needed}</td>` +
-      `<td class="num">${p.trucks.stale_mornings_missed}</td><td class="num">${lakh(p.total_rs)}</td></tr>`).join("") +
+      `<td class="num">${lakh(p.night_trucks_rs)}</td><td class="num">${lakh(p.total_rs)}</td></tr>`).join("") +
     `</table></div>`;
   const best = sw.reduce((a, b) => (b.total_rs > a.total_rs ? b : a));
   const ours = sw.find(p => p.variant === "base");
@@ -326,7 +336,7 @@ function cityTable() {
     if (t.early_runs === 0 && t.stale_mornings_without_darkflow === 0)
       return '<td colspan="2" class="quiet">hub is close: the regular truck arrives fresh even in fog</td>';
     return `<td class="num">${t.early_not_needed.toLocaleString("en-IN")} of ${t.early_runs.toLocaleString("en-IN")}</td>` +
-      `<td class="num">${t.stale_mornings_missed.toLocaleString("en-IN")} of ${t.stale_mornings_without_darkflow.toLocaleString("en-IN")}</td>`;
+      `<td class="num">${(t.stale_mornings_with_darkflow ?? t.stale_mornings_missed).toLocaleString("en-IN")} of ${t.stale_mornings_without_darkflow.toLocaleString("en-IN")}</td>`;
   };
   const rows = Object.entries(summary.cities).map(([name, c]) =>
     `<tr><td>${name}</td><td class="num">${c.stores}</td><td class="num">${c.fog_nights}</td>` +
@@ -336,7 +346,7 @@ function cityTable() {
   $("city-table").innerHTML =
     `<tr class="group"><th></th><th></th><th colspan="4">Nights at the city's airport</th><th colspan="2">Store-mornings (one per store per night)</th><th colspan="2"></th></tr>` +
     `<tr><th>City</th><th>Stores</th><th>Fog nights</th><th>Called at 22:00</th><th>Missed</th><th>False alarms</th>` +
-    `<th>Early trucks, fog never came</th><th>Stale mornings left</th><th>Per store-day</th><th>Saved</th></tr>${rows}`;
+    `<th>Early trucks, fog never came</th><th>Stale mornings, with of without</th><th>Per store-day</th><th>Saved</th></tr>${rows}`;
   $("city-table").closest(".table-wrap").insertAdjacentHTML("afterend",
     '<p class="fine" style="margin-top:10px">On a fog call each group of about 10 Delhi stores can send two early trucks, so one false-alarm night books up to 16, ' +
     "and a single wrong call shows up many times in the store-morning columns. Only stores far from their hub ever need the early truck; " +

@@ -33,8 +33,9 @@ def site_file(path: str) -> tuple[str, str, str] | None:
     ext = os.path.splitext(key)[1].lower()
     if ".." in key or ext not in CONTENT_TYPES:
         return None
-    # The pipeline rewrites data/ after every run; the page itself changes only on deploy.
-    cache = "no-store" if key.startswith("data/") or key == "config.json" else "public, max-age=300"
+    # data/ changes at most a few times a night, so a minute of browser caching costs nothing and
+    # keeps repeat visits from touching Lambda. The page itself changes only on deploy.
+    cache = "public, max-age=60" if key.startswith("data/") or key == "config.json" else "public, max-age=300"
     return key, CONTENT_TYPES[ext], cache
 
 

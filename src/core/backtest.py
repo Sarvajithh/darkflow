@@ -281,10 +281,19 @@ def truck_calls(recs: list[dict]) -> dict:
     arrived stale or had lines refused that morning."""
     early = [r for r in recs if r["truck"] == "early"]
     needed = [r for r in early if r["regular_drop"] > 0 or r["regular_reject"] > 0]
+    would_be_stale = [r for r in recs if r["regular_drop"] > 0]
+    mean = lambda xs: round(sum(xs) / len(xs), 4) if xs else 0.0  # noqa: E731
     return {"early_runs": len(early), "early_needed": len(needed),
             "early_not_needed": len(early) - len(needed),
+            # Regular truck stale with Darkflow too (fog not called, or no early slot left).
             "stale_mornings_missed": sum(1 for r in recs if r["truck"] != "early" and r["truck_drop"] > 0),
-            "stale_mornings_without_darkflow": sum(1 for r in recs if r["regular_drop"] > 0)}
+            # Any staleness at all with Darkflow, early trucks included: in thick fog even the
+            # 03:30 truck can be out of the cold chain too long. Darkflow shrinks the hit more
+            # often than it removes it, so the hit's size is reported too.
+            "stale_mornings_with_darkflow": sum(1 for r in recs if r["truck_drop"] > 0),
+            "stale_mornings_without_darkflow": len(would_be_stale),
+            "fresh_sales_hit_without": mean([r["regular_drop"] for r in would_be_stale]),
+            "fresh_sales_hit_with": mean([r["truck_drop"] for r in would_be_stale])}
 
 
 def city_nights(chunks: list[dict], variant: str) -> dict:
