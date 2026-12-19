@@ -286,7 +286,8 @@ export class Twin {
   // Draw the scene as it is at minute T. Returns the real counts so far for the status card.
   draw(T, angle) {
     const p = this.p;
-    const back = Math.max(1, 1.25 / this.cam.aspect);  // narrow frames step back so the whole city fits
+    // narrow frames step back so the whole city fits; zoom > 1 steps back further (the capture page)
+    const back = Math.max(1, 1.25 / this.cam.aspect) * (this.zoom || 1);
     this.cam.position.set(Math.cos(angle) * 125 * back, 88 * back, Math.sin(angle) * 125 * back); this.cam.lookAt(0, 0, 4);
     if (!p) { this.renderer.render(this.scene, this.cam); return null; }
 

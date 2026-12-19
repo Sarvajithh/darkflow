@@ -26,3 +26,4 @@ dashboard/data/
 
 # Local editor/agent settings (e.g. the dashboard preview launcher)
 .claude/
+video/
